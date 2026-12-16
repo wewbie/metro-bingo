@@ -1,0 +1,3329 @@
+<!DOCTYPE html>
+<!-- 单文件分发版：由 mapgen/build_single.py 自动生成（勿手改）；开发版在 metro-bingo/ 三文件 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>北京地铁 Bingo 战况终端</title>
+<style>
+/* ========== 主题变量（深浅色适配） ========== */
+:root{
+  --bg:#f4f5f7; --card:#ffffff; --ink:#1c1e21; --sub:#69707a; --line:#e2e5ea;
+  --accent:#3e63dd; --good:#2e9e5b; --bad:#d64545; --warn:#c07b00;
+  --cellbg:#fbfbfc; --shadow:0 2px 10px rgba(0,0,0,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1115; --card:#191c22; --ink:#e8eaed; --sub:#9aa0a8; --line:#2b303a;
+    --accent:#7b9bff; --good:#4cc07c; --bad:#ef6a6a; --warn:#e0a53f;
+    --cellbg:#1e222a; --shadow:0 2px 10px rgba(0,0,0,.4);
+  }
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:14px; line-height:1.45;
+}
+#app{max-width:520px;margin:0 auto;padding:10px 12px calc(20px + env(safe-area-inset-bottom));}
+button{font-family:inherit; touch-action:manipulation;}
+input,select,textarea{font-family:inherit; font-size:16px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 8px;}
+.hidden{display:none !important;}
+
+/* ========== 顶栏 ========== */
+#topbar{position:sticky;top:0;z-index:20;background:var(--bg);padding:4px 0 8px;}
+#topbar .row1{display:flex;align-items:center;justify-content:space-between;}
+.chip{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;font-weight:600;
+  background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);}
+.chip.ready{color:var(--sub);}
+.chip.playing{color:var(--accent);border-color:var(--accent);}
+.chip.countdown{color:#fff;background:var(--bad);border-color:var(--bad);}
+.chip.ended{color:#fff;background:#5a6270;border-color:#5a6270;}
+.syncDot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--good);}
+.syncDot.busy{background:var(--warn);}
+.syncDot.err{background:var(--bad);}
+.clock{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13px;}
+.cdBar{margin-top:8px;background:var(--card);border:1px solid var(--bad);border-radius:10px;padding:8px 10px;box-shadow:var(--shadow);}
+.cdBar .cdText{color:var(--bad);font-weight:700;font-variant-numeric:tabular-nums;}
+.cdTrack{margin-top:6px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;}
+.cdFill{height:100%;background:var(--bad);border-radius:3px;}
+
+/* ========== 队伍卡 ========== */
+#teamCards{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
+.teamCard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);}
+.teamCard .tRow{display:flex;align-items:center;gap:8px;}
+.tDot{width:14px;height:14px;border-radius:50%;flex:none;}
+.tName{font-weight:700;font-size:15px;}
+.tStats{margin-left:auto;color:var(--sub);font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right;}
+.tCd{margin-top:4px;font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums;}
+.tCd.ok{color:var(--good);}
+
+/* ========== 棋盘 ========== */
+#board{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;}
+.cell{
+  position:relative;min-height:58px;border-radius:9px;padding:4px 2px 3px;
+  background:var(--cellbg);border:1.5px solid var(--line);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  cursor:pointer;overflow:hidden;user-select:none;
+}
+.cell:active{filter:brightness(.92);}
+.cell .cname{font-size:10.5px;font-weight:600;text-align:center;line-height:1.2;word-break:keep-all;}
+.cell .tag{
+  position:absolute;top:2px;right:2px;min-width:14px;height:14px;border-radius:7px;
+  color:#fff;font-size:9px;line-height:14px;text-align:center;padding:0 3px;font-weight:700;
+}
+.cell .cd{
+  position:absolute;bottom:2px;left:2px;right:2px;text-align:center;
+  font-size:9px;line-height:13px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;
+  font-variant-numeric:tabular-nums;
+}
+.cell.perm{border-width:2.5px;}
+.cell .lockIco{position:absolute;top:2px;left:3px;font-size:10px;}
+@keyframes hlPulse{
+  0%,100%{box-shadow:0 0 0 2.5px currentColor inset;}
+  50%{box-shadow:0 0 0 3.5px currentColor inset, 0 0 10px 1px currentColor;}
+}
+.cell.hl-chance{color:var(--good);animation:hlPulse 1.1s infinite;}
+.cell.hl-threat{color:var(--bad);animation:hlPulse 1.1s infinite;}
+#emptyHint{margin-top:8px;text-align:center;color:var(--sub);font-size:12.5px;}
+#boardWrap[data-disp="map"] #emptyHint{display:none;}
+/* 线网图样式在 metro-map.css */
+
+/* ========== 视图开关 / 进度 ========== */
+#belowBoard{margin:10px 0 4px;}
+#viewBar{display:flex;align-items:center;gap:8px;}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;flex:1;}
+.seg button{flex:1;border:none;background:transparent;color:var(--sub);padding:6px 4px;border-radius:8px;font-size:13px;cursor:pointer;}
+.seg button.on{background:var(--accent);color:#fff;font-weight:600;}
+#perspSel{max-width:110px;}
+#viewLegend{margin-top:6px;font-size:12px;color:var(--sub);}
+#progRow{display:flex;align-items:center;gap:10px;margin-top:10px;}
+.progTrack{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden;}
+#progFill{height:100%;background:var(--accent);border-radius:5px;transition:width .3s;}
+#progText{font-size:13px;font-variant-numeric:tabular-nums;color:var(--sub);}
+#syncBar{display:flex;align-items:center;gap:8px;margin-top:10px;}
+#syncBar #syncBarStatus{flex:1;min-width:0;font-size:12.5px;color:var(--sub);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#syncBar .btn{flex:none;padding:6px 12px;font-size:12.5px;}
+
+/* ========== Tab ========== */
+#tabs{display:flex;gap:6px;margin:14px 0 8px;}
+#tabs button{flex:1;padding:9px 0;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--sub);font-size:14px;cursor:pointer;}
+#tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:var(--shadow);}
+.card h3{margin:0 0 8px;font-size:14px;}
+.muted{color:var(--sub);font-size:12.5px;}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;
+  padding:8px 12px;font-size:13.5px;cursor:pointer;}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
+.btn.danger{color:var(--bad);border-color:var(--bad);}
+.btn:active{filter:brightness(.9);}
+
+/* 战况详情 */
+.lineRow{display:flex;align-items:center;gap:5px;margin:5px 0;}
+.lineRow .lname{width:86px;flex:none;font-size:11.5px;color:var(--sub);}
+.dot{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line);background:var(--cellbg);
+  display:flex;align-items:center;justify-content:center;font-size:9px;color:#fff;font-weight:700;}
+.dot.perm{box-shadow:0 0 0 2px var(--ink) inset;}
+.chipTags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
+.miniChip{padding:2px 8px;border-radius:999px;font-size:11.5px;color:#fff;}
+
+/* 操作记录 */
+.recItem{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;}
+.recItem:last-child{border-bottom:none;}
+.recItem .rseq{color:var(--sub);font-size:11px;width:26px;flex:none;font-variant-numeric:tabular-nums;}
+.recItem .rtime{margin-left:auto;color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums;}
+.recItem .undoBtn{border:1px solid var(--bad);color:var(--bad);background:transparent;border-radius:7px;padding:3px 8px;font-size:12px;}
+
+/* 设置 */
+.setRow{display:flex;align-items:center;gap:8px;margin:7px 0;}
+.setRow label{flex:1;font-size:13px;}
+.setRow input[type=number]{width:76px;}
+.setRow input[type=text]{flex:1;min-width:0;}
+.setRow input[type=color]{width:40px;height:32px;padding:2px;}
+.grid25{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;}
+.grid25 input{width:100%;padding:4px 2px;font-size:12px;text-align:center;border-radius:6px;}
+textarea{width:100%;min-height:110px;font-size:12px;font-family:monospace;resize:vertical;}
+
+/* ========== 底部弹层 ========== */
+#sheetMask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;max-width:560px;margin:0 auto;
+  background:var(--card);border-radius:16px 16px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom));
+  max-height:86vh;overflow-y:auto;box-shadow:0 -6px 24px rgba(0,0,0,.25);}
+#sheet .grab{width:36px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px;}
+#sheet h2{margin:0;font-size:17px;display:flex;align-items:center;gap:8px;}
+#sheet h2 .coord{font-size:11px;color:var(--sub);font-weight:400;}
+#sheetStatus{margin:8px 0 4px;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums;}
+.secTitle{margin:12px 0 6px;font-size:12.5px;color:var(--sub);font-weight:600;}
+.opTimeRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.opTimeRow input{flex:1;min-width:150px;}
+.qbtn{border:1px solid var(--line);background:var(--bg);color:var(--sub);border-radius:7px;padding:6px 8px;font-size:12px;}
+.capBtns,.lockBtns{display:flex;gap:8px;flex-wrap:wrap;}
+.capBtn{flex:1;min-width:120px;border:none;border-radius:10px;color:#fff;font-weight:600;padding:11px 8px;font-size:14px;cursor:pointer;}
+.lockBtn{flex:1;min-width:140px;border-radius:10px;border:1.5px solid;padding:9px 8px;font-size:13px;cursor:pointer;background:transparent;font-weight:600;}
+.lockSub{display:block;font-size:11px;font-weight:400;opacity:.85;}
+
+/* ========== 弹窗 ========== */
+.modalMask{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;}
+.modal{background:var(--card);border-radius:16px;padding:20px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);}
+.modal h2{margin:0 0 10px;font-size:18px;}
+.modalBtns{display:flex;gap:8px;margin-top:16px;}
+.modalBtns .btn{flex:1;padding:11px 0;}
+.endStats{display:flex;gap:8px;margin-top:10px;}
+.endStats .es{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;}
+.endStats .es .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;}
+.endStats .es .k{font-size:11px;color:var(--sub);}
+.winName{font-size:26px;font-weight:800;text-align:center;}
+.winName.draw{color:var(--sub);}
+
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:80;
+  background:rgba(20,22,26,.92);color:#fff;padding:9px 16px;border-radius:10px;font-size:13.5px;
+  max-width:86vw;box-shadow:0 4px 14px rgba(0,0,0,.3);}
+</style>
+<style>
+/* metro-map.css — 线网图视图样式（配合 metro-map.js） */
+
+/* 棋盘 / 线网图 显示切换 */
+#dispBar{display:flex;align-items:center;margin-bottom:8px;}
+
+/* 地图容器：卡片外观；整图自适应宽度（缩放/平移在 SVG 内完成，不再靠横向滚动） */
+#mapWrap{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:8px;overflow:hidden;}
+.mapTip{position:absolute;left:50%;bottom:56px;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s;z-index:5;}
+.mapTip.show{opacity:1;}
+#metroSvg{display:block;width:100%;height:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;}
+#metroSvg:active{cursor:grabbing;}
+.mapHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:var(--sub);margin:0 0 4px 2px;}
+.mapCtrls{display:inline-flex;gap:4px;}
+.mapCtrls button{min-width:30px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:15px;font-weight:700;line-height:1;cursor:pointer;}
+.mapCtrls button:active{background:var(--line);}
+.mapCtrls button:disabled{opacity:.35;cursor:default;}
+
+/* 线路 */
+.ms-line{fill:none;stroke-linecap:round;stroke-linejoin:round;}
+
+/* Bingo 站点标记（其余站点的白圆/换乘圈由 metro-map.js 直接绘制） */
+.ms-mark{cursor:pointer;}
+.ms-label{font-size:9px;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:2.6px;stroke-linejoin:round;}
+@keyframes ringFade{0%,100%{opacity:.95;}50%{opacity:.25;}}
+.ms-protect{animation:ringFade 1.2s infinite;}          /* 保护期：呼吸外圈 */
+.ms-hl{fill:none;stroke-width:2.4;stroke-dasharray:4.5 2.6;animation:ringFade 1s infinite;} /* 机会/威胁 */
+
+/* 图例与说明 */
+.mapLegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;}
+.mapLegend span{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--sub);}
+.mapLegend i{width:14px;height:5px;border-radius:2px;display:inline-block;}
+.mapNote{font-size:11px;color:var(--sub);margin-top:4px;}
+
+</style>
+</head>
+
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="row1">
+      <span id="phaseChip" class="chip ready">未开始</span>
+      <span style="display:flex;align-items:center;gap:6px">
+        <span id="syncDot" class="syncDot hidden"></span>
+        <span id="clock" class="clock">--:--:--</span>
+      </span>
+    </div>
+    <div id="cdBar" class="cdBar hidden">
+      <span class="cdText" id="cdText">结算倒计时 30:00</span>
+      <div class="cdTrack"><div id="cdFill"></div></div>
+    </div>
+  </header>
+
+  <section id="teamCards"></section>
+
+  <section id="boardWrap" data-disp="board">
+    <div id="dispBar">
+      <div class="seg" id="dispSeg">
+        <button data-disp="board" class="on">棋盘</button>
+        <button data-disp="map">地铁线网图</button>
+      </div>
+    </div>
+    <div id="board"></div>
+    <div id="mapWrap" class="hidden"></div>
+    <div id="emptyHint" class="hidden">尚未录入占领 — 点击任意格子开始记录</div>
+  </section>
+
+  <section id="belowBoard">
+    <div id="viewBar">
+      <div class="seg" id="viewSeg">
+        <button data-view="normal" class="on">常规</button>
+        <button data-view="chance">我方机会</button>
+        <button data-view="threat">对方威胁</button>
+      </div>
+      <select id="perspSel" class="hidden"></select>
+    </div>
+    <div id="viewLegend" class="hidden"></div>
+    <div id="progRow">
+      <div class="progTrack"><div id="progFill" style="width:0%"></div></div>
+      <span id="progText">0/20</span>
+    </div>
+    <div id="syncBar">
+      <span id="syncBarStatus" class="muted">☁️ 云同步未加入房间</span>
+      <button class="btn" id="barSyncNow">立即同步</button>
+      <button class="btn" id="barSyncLeave">退出</button>
+      <button class="btn primary" id="barSyncJoin">加入房间</button>
+    </div>
+  </section>
+
+  <nav id="tabs">
+    <button data-tab="status" class="on">战况详情</button>
+    <button data-tab="records">操作记录</button>
+    <button data-tab="settings">设置</button>
+  </nav>
+  <main id="tabBody"></main>
+</div>
+
+<div id="sheetMask" class="hidden"></div>
+<div id="sheet" class="hidden"></div>
+
+<div id="alertModal" class="modalMask hidden">
+  <div class="modal" style="text-align:center">
+    <h2>⏰ 已占满 20 格！</h2>
+    <p id="alertBody" style="font-size:15px"></p>
+    <div class="modalBtns"><button class="btn primary" id="alertOk">知道了</button></div>
+  </div>
+</div>
+
+<div id="endOverlay" class="modalMask hidden">
+  <div class="modal" id="endModal"></div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+/* ================= data.js 段：默认配置 ================= */
+const DEFAULT_STATIONS = [
+  '西苑','清河站','立水桥','天通苑','望京',
+  '西直门','牡丹园','北土城','三元桥','亮马桥',
+  '阜成门','南锣鼓巷','鼓楼大街','东直门','三里屯',
+  '军事博物馆','西单','王府井','东单','国贸',
+  '北京南站','天桥','天坛东门','双井','大望路',
+];
+const DEFAULT_CONFIG = () => ({
+  teams: [
+    { id:'A', name:'红队', color:'#e5484d', spawn:'' },
+    { id:'B', name:'蓝队', color:'#3e63dd', spawn:'' },
+  ],
+  stations: DEFAULT_STATIONS.slice(),   // 25 个站名，id = 行*5+列
+  protectMin: 20, lockCdMin: 30,
+  endTriggerCells: 20, endTimerMin: 30,
+  lineWinsDuringCountdown: true,        // 倒计时期间连线仍判胜（见 PLAN 2.1）
+});
+
+/* 12 条线：5 行 + 5 列 + 2 对角 */
+const LINES = (() => {
+  const L = [];
+  for (let r = 0; r < 5; r++) L.push([0,1,2,3,4].map(c => r*5 + c));
+  for (let c = 0; c < 5; c++) L.push([0,1,2,3,4].map(r => r*5 + c));
+  L.push([0,6,12,18,24]);
+  L.push([4,8,12,16,20]);
+  return L;
+})();
+function lineName(li){
+  if (li < 5) return '第' + (li+1) + '行';
+  if (li < 10) return '第' + (li-4) + '列';
+  return li === 10 ? '对角线↘' : '对角线↗';
+}
+
+/* ================= 工具函数 ================= */
+const pad = n => String(n).padStart(2,'0');
+function fmtTime(ts){
+  const d = new Date(ts);
+  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+function fmtDate(ts){
+  const d = new Date(ts);
+  return (d.getMonth()+1) + '月' + d.getDate() + '日 ' + fmtTime(ts);
+}
+function fmtDur(ms){
+  if (ms == null || ms < 0) ms = 0;
+  const s = Math.round(ms/1000);
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), ss = s%60;
+  return h ? h + ':' + pad(m) + ':' + pad(ss) : pad(m) + ':' + pad(ss);
+}
+function toLocalInputValue(ts){
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate())
+       + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+function withAlpha(hex, a){
+  let h = String(hex || '#888888').replace('#','');
+  if (h.length === 3) h = h.split('').map(c => c+c).join('');
+  const n = parseInt(h, 16);
+  if (isNaN(n)) return 'rgba(136,136,136,' + a + ')';
+  return 'rgba(' + ((n>>16)&255) + ',' + ((n>>8)&255) + ',' + (n&255) + ',' + a + ')';
+}
+
+/* ================= logic.js 段：纯函数推算（不碰 DOM） ================= */
+
+/* derive(events, config, now)：把事件流推算成当前局面。
+   冻结规则：连线获胜发生在其事件处（其后事件不参与推算）；
+   到结算时间后，只回放 at <= countdownEnd 的事件。 */
+function derive(events, config, now){
+  /* 撤销 = 墓碑事件：target 指向的事件 uid 整体失效（也是云同步可合并的前提） */
+  const undone = new Set();
+  for (const e of events){
+    if (!e) continue;
+    if (e.type === 'undo' && e.target) undone.add(e.target);
+    else if (e.type === 'void' && Array.isArray(e.targets)) e.targets.forEach(u => undone.add(u));   // 争议作废
+  }
+  const sorted = [];
+  for (const e of events){ if (e && e.type !== 'undo' && e.type !== 'void' && !undone.has(e.uid)) sorted.push(e); }
+  sorted.sort((a,b) => (a.at - b.at) || (a.seq - b.seq));
+  /* 争议站封锁：被 void 作废的站，从判定时刻起 voidLockMin 分钟内不可占领
+     （cell → 封锁截止时间；两端按同一事件流算出同一结果） */
+  const voidLock = {};
+  const byUid = new Map();
+  for (const e of events){ if (e && e.uid && !byUid.has(e.uid)) byUid.set(e.uid, e); }
+  for (const e of events){
+    if (!e || e.type !== 'void' || !Array.isArray(e.targets)) continue;
+    const until = e.at + (config.voidLockMin ?? 20) * 60000;
+    for (const u of e.targets){
+      const t = byUid.get(u);
+      if (t && t.cell != null) voidLock[t.cell] = Math.max(voidLock[t.cell] || 0, until);
+    }
+  }
+  const cells = config.stations.map((name, i) => ({
+    id: i, name, owner: null, since: null, permanent: false, lastSeq: null, lastType: null,
+  }));
+  const teamCd = {};   // 各队下次可锁定的时间戳
+  const lastCap = {};  // 各队最后一次有效占领
+  let capturedCount = 0;
+  let countdownEnd = null, triggerAt = null, lineWin = null;
+  let endIdx = Infinity; // 连线获胜后的事件全部作废（按排序后的下标截断）
+
+  for (let i = 0; i < sorted.length; i++){
+    if (i >= endIdx) break;
+    const ev = sorted[i];
+    if (countdownEnd != null && now >= countdownEnd && ev.at > countdownEnd) break;
+
+    if (ev.type === 'capture'){
+      const c = cells[ev.cell];
+      if (!c) continue;
+      if (voidLock[ev.cell] && ev.at < voidLock[ev.cell]) continue;   // 封锁期内的占领无效
+      if (c.owner === null) capturedCount++;
+      c.owner = ev.team; c.since = ev.at; c.permanent = false;
+      c.lastSeq = ev.seq; c.lastType = 'capture';
+      lastCap[ev.team] = { at: ev.at, seq: ev.seq };
+
+      /* 连线检测（占领才可能改变归属） */
+      if (!lineWin){
+        for (let li = 0; li < LINES.length; li++){
+          const line = LINES[li];
+          if (line.every(id => cells[id].owner === ev.team)){
+            const beforeTrigger = countdownEnd === null || ev.at < triggerAt;
+            if (config.lineWinsDuringCountdown || beforeTrigger){
+              lineWin = { team: ev.team, at: ev.at, line, lineIndex: li };
+              endIdx = i + 1;
+            }
+            break;
+          }
+        }
+      }
+      /* 20 格触发结算倒计时 */
+      if (countdownEnd === null && capturedCount >= config.endTriggerCells){
+        triggerAt = ev.at;
+        countdownEnd = ev.at + config.endTimerMin * 60000;
+      }
+    } else if (ev.type === 'lock'){
+      const c = cells[ev.cell];
+      if (!c) continue;
+      c.permanent = true; c.lastSeq = ev.seq; c.lastType = 'lock';
+      teamCd[ev.team] = Math.max(teamCd[ev.team] || 0, ev.at + config.lockCdMin * 60000);
+    }
+  }
+
+  return {
+    cells, teamCd, lastCap, capturedCount, voidLock,
+    countdownEnd, triggerAt, lineWin,
+    endedByTime: countdownEnd != null && now >= countdownEnd,
+    now,
+  };
+}
+
+/* judge(state, config, now)：胜负判定 */
+function judge(st, config, now){
+  if (st.lineWin && now >= st.lineWin.at){
+    return { phase:'ended', winner: st.lineWin.team, reason:'line',
+             line: st.lineWin.line, lineIndex: st.lineWin.lineIndex, endedAt: st.lineWin.at };
+  }
+  if (st.endedByTime){
+    const stats = config.teams.map(t => ({
+      id: t.id, name: t.name,
+      owned: st.cells.reduce((n,c) => n + (c.owner === t.id ? 1 : 0), 0),
+      perm:  st.cells.reduce((n,c) => n + (c.owner === t.id && c.permanent ? 1 : 0), 0),
+      lastAt: st.lastCap[t.id] ? st.lastCap[t.id].at : -Infinity,
+    }));
+    const s = [...stats].sort((a,b) =>
+      b.owned - a.owned || b.perm - a.perm || (a.lastAt - b.lastAt));
+    const tie = s.length > 1 &&
+      s[0].owned === s[1].owned && s[0].perm === s[1].perm && s[0].lastAt === s[1].lastAt;
+    return { phase:'ended', winner: tie ? null : s[0].id, reason:'settle',
+             stats, sorted: s, tie, endedAt: st.countdownEnd };
+  }
+  const inCd = st.countdownEnd != null && now < st.countdownEnd;
+  return { phase: st.capturedCount === 0 ? 'ready' : (inCd ? 'countdown' : 'playing') };
+}
+
+/* 操作校验：传入“填入的事件时间”对应的局面，保证补录也正确 */
+function canCapture(st, config, cellId, teamId, at){
+  const j = judge(st, config, at);
+  if (j.phase === 'ended'){
+    if (st.endedByTime && at > st.countdownEnd) return { ok:false, msg:'已过结算时间，不能录入' };
+    return { ok:false, msg:'游戏已结束' };
+  }
+  const c = st.cells[cellId];
+  if (c.permanent) return { ok:false, msg:'「' + c.name + '」已被永久锁定，不能被抢' };
+  if (c.owner === teamId) return { ok:false, msg:'已是该队站点，重拍不刷新保护期' };
+  if (st.voidLock && st.voidLock[cellId] && at < st.voidLock[cellId]){
+    return { ok:false, msg:'「' + c.name + '」因争议作废，封锁中，还需 '
+      + fmtDur(st.voidLock[cellId] - at) + ' 才能占领' };
+  }
+  if (c.owner != null && at < c.since + config.protectMin * 60000){
+    const other = config.teams.find(t => t.id === c.owner);
+    return { ok:false, msg:'对方（' + (other ? other.name : c.owner) + '）保护期内，还需 '
+      + fmtDur(c.since + config.protectMin * 60000 - at) + ' 才能抢' };
+  }
+  return { ok:true };
+}
+function canLock(st, config, cellId, teamId, at){
+  const j = judge(st, config, at);
+  if (j.phase === 'ended'){
+    if (st.endedByTime && at > st.countdownEnd) return { ok:false, msg:'已过结算时间，不能录入' };
+    return { ok:false, msg:'游戏已结束' };
+  }
+  const c = st.cells[cellId];
+  if (c.owner == null) return { ok:false, msg:'该站尚未被占领，先占领才能锁定' };
+  if (c.owner !== teamId) return { ok:false, msg:'只能锁定己方已占有的站点' };
+  if (c.permanent) return { ok:false, msg:'该站已经是永久站' };
+  const cd = st.teamCd[teamId];
+  if (cd && at < cd) return { ok:false, msg:'锁定冷却中，还需 ' + fmtDur(cd - at) };
+  return { ok:true };
+}
+
+/* 距连线：已被对方永久格堵死的线不计入 */
+function lineInfo(cells, teamId){
+  let best = 0, bestLine = null, live = 0;
+  for (const line of LINES){
+    let owned = 0, dead = false;
+    for (const id of line){
+      const c = cells[id];
+      if (c.permanent && c.owner !== teamId){ dead = true; break; }
+      if (c.owner === teamId) owned++;
+    }
+    if (dead) continue;
+    live++;
+    if (owned > best){ best = owned; bestLine = line; }
+  }
+  return { live, best, bestLine, need: 5 - best };
+}
+/* 再占 1 格即连线的格子集合 */
+function completingCells(cells, teamId){
+  const res = new Set();
+  for (const line of LINES){
+    let owned = 0, otherId = null, dead = false;
+    for (const id of line){
+      const c = cells[id];
+      if (c.permanent && c.owner !== teamId){ dead = true; break; }
+      if (c.owner === teamId) owned++; else otherId = id;
+    }
+    if (!dead && owned === 4 && otherId != null && cells[otherId].owner !== teamId){
+      res.add(otherId);
+    }
+  }
+  return res;
+}
+
+/* ================= 云同步：纯函数合并（无 DOM，可自测） ================= */
+/* 争议冲突：同一站被不同队伍先后登记占领、且后者落在前者的保护期内（按规则本应被拒）
+   → 判为争议，相关占领全部作废、站归无主。
+   用保护期做窗口而非固定秒数：设备时钟偏差几分钟也照样命中；
+   而保护期已过之后的合法抢占完全不误伤。
+   两端在相同的事件并集上跑出相同的判定，必然收敛。 */
+/* 对合并后的事件流做净化：
+   - 争议冲突：同一站不同队伍保护期内互抢 → 相关占领作废（对本机事件同样生效！）
+     涉事站上的锁定也强制重校验，防止锁定挂在无主站上
+   - 丢掉指向不存在事件的撤销墓碑
+   - 远端新事件逐条按规则重放校验，非法丢弃；
+     本地已有事件（keepUids）信任不重校验，防止 config 变动误删历史
+   - 重排 seq（按 at,seq 排序后 1..n；引用靠 uid，重排安全） */
+function sanitizeEvents(raw, config, keepUids){
+  const arr = raw.filter(Boolean);
+  arr.forEach((e,i) => { if (!e.uid) e.uid = '_auto' + i + '_' + (e.seq != null ? e.seq : ''); });
+  const targets = new Set(arr.filter(e => e.type === 'undo' && e.target).map(e => e.target));
+
+  /* 争议判定要作为事件（void）留在记录里并保留被作废的占领：
+     否则判定端删掉两条后推上去的是"空房间"，另一端自己那条单独存在、
+     不构成争议，会被保留并推回来。留下证据，两端才看得到同一个判定。 */
+  const voids = arr.filter(e => e.type === 'void' && Array.isArray(e.targets)
+    && e.targets.some(u => arr.some(x => x.uid === u)));
+  const voidTargets = new Set();
+  voids.forEach(v => v.targets.forEach(u => voidTargets.add(u)));
+  const seenVoid = new Set(voids.map(v => v.uid));
+  const mkVoid = (a, b) => {
+    const pair = [a.uid, b.uid].sort();
+    const uid = 'void-' + pair.join('|');
+    if (seenVoid.has(uid)) return;
+    seenVoid.add(uid);
+    voids.push({ uid, seq: 0, type: 'void', targets: pair, at: Math.max(a.at, b.at) });
+  };
+
+  const live = arr.filter(e => (e.type === 'capture' || e.type === 'lock') && !targets.has(e.uid)
+      && !voidTargets.has(e.uid))   // 已被撤销 / 已被争议作废的不再参与新的配对
+    .sort((a,b) => (a.at - b.at) || (a.seq - b.seq));
+
+  /* 冲突检测：按站分组，找不同队伍、后者在前者保护期内的占领对 */
+  const conflictDropped = new Set(), conflictCells = new Set();
+  const protectMs = (config.protectMin || 20) * 60000;
+  const capByCell = new Map();
+  for (const e of live){
+    if (e.type !== 'capture') continue;
+    if (!capByCell.has(e.cell)) capByCell.set(e.cell, []);
+    capByCell.get(e.cell).push(e);
+  }
+  for (const list of capByCell.values()){
+    for (let i = 0; i < list.length; i++){
+      for (let j = i + 1; j < list.length; j++){
+        if (list[j].at < list[i].at + protectMs
+            && list[i].team !== list[j].team){
+          conflictDropped.add(list[i].uid);
+          conflictDropped.add(list[j].uid);
+          conflictCells.add(list[i].cell);
+          mkVoid(list[i], list[j]);
+        }
+      }
+    }
+  }
+
+  /* 被争议作废的占领（本次新判定的 + 已有 void 指向的）保留在记录里，derive 会忽略它们 */
+  const voided = arr.filter(e => (e.type === 'capture' || e.type === 'lock')
+    && (conflictDropped.has(e.uid) || voidTargets.has(e.uid)));
+  const replay = [], dropped = [];
+  for (const ev of live){
+    if (conflictDropped.has(ev.uid)){ dropped.push(ev); continue; }   // 冲突作废，优先级最高
+    if (keepUids && keepUids.has(ev.uid) && !conflictCells.has(ev.cell)){
+      replay.push(ev); continue;   // 本地已有事件信任不重校验（冲突站除外）
+    }
+    /* 校验时带上 void 与被作废记录（derive 按它们算出争议站封锁）：封锁期内远端登记的占领也要被拒 */
+    const st = derive(replay.concat(voids, voided), config, ev.at);
+    const ok = ev.type === 'capture'
+      ? canCapture(st, config, ev.cell, ev.team, ev.at).ok
+      : canLock(st, config, ev.cell, ev.team, ev.at).ok;
+    if (ok) replay.push(ev); else dropped.push(ev);
+  }
+  const kept = new Set(replay.map(e => e.uid));
+  const tombs = arr.filter(e => e.type === 'undo' && kept.has(e.target));
+  const all = replay.concat(tombs, voids, voided).sort((a,b) => (a.at - b.at) || (a.seq - b.seq));
+  all.forEach((e,i) => { e.seq = i + 1; });
+  /* 提示数：本次新判定的 + 已有 void 指向的（后收到判定的一端也会提示） */
+  return { events: all, dropped, conflicts: Math.max(conflictDropped.size, 2 * voids.length) };
+}
+/* 合并两端口录：
+   - epoch 取大者（「清空战报」使 epoch+1，旧 epoch 的事件整体作废）
+   - config 按 updatedAt 后写者胜（改 config 的入口都会 saveCfg 刷新时间戳）
+   - 事件按 uid 去重取并集后净化 */
+function mergeDocs(local, remote){
+  const localEpoch = local.epoch || 0, remoteEpoch = remote.epoch || 0;
+  const epoch = Math.max(localEpoch, remoteEpoch);
+  let config = (local.config && local.config.teams) ? local.config : (remote.config || local.config || {});
+  if (remote.config && ((remote.config.updatedAt || 0) > ((local.config && local.config.updatedAt) || 0))){
+    config = remote.config;
+  }
+  const localUids = new Set(
+    (localEpoch === epoch ? (local.events || []) : []).map(e => e && e.uid).filter(Boolean));
+  const evs = [];
+  if (localEpoch === epoch) evs.push(...(local.events || []));
+  if (remoteEpoch === epoch) evs.push(...(remote.events || []));
+  evs.forEach((e,i) => { if (e && !e.uid) e.uid = '_m' + i + '_' + (e.seq != null ? e.seq : ''); });
+  const seen = new Map();
+  for (const e of evs){ if (e && !seen.has(e.uid)) seen.set(e.uid, e); }
+  const r = sanitizeEvents([...seen.values()], config, localUids);
+  return { epoch, config, events: r.events, dropped: r.dropped, conflicts: r.conflicts };
+}
+
+/* ================= 内置自测用例（控制台运行 runSelfTests()） ================= */
+function runSelfTests(){
+  const cfg = DEFAULT_CONFIG();
+  const MIN = 60000, T0 = 1700000000000;
+  let pass = 0, fail = 0;
+  const t = (name, cond) => { cond ? pass++ : fail++; console.log((cond ? '  ✓ ' : '  ✗ ') + name); };
+  /* 有效操作数 = 占领/锁定条数 − 被争议作废的条数（作废记录与 void 事件都保留在流里） */
+  const n = list => list.filter(e => e.type === 'capture' || e.type === 'lock').length
+    - list.filter(e => e.type === 'void').reduce((s,e) => s + e.targets.length, 0);
+  const mk = () => { const evs = []; let seq = 0;
+    const cap = (cell, team, at) => evs.push({ seq: ++seq, type:'capture', cell, team, at });
+    const lock = (cell, team, at) => evs.push({ seq: ++seq, type:'lock', cell, team, at });
+    return { evs, cap, lock };
+  };
+
+  console.log('地铁Bingo 逻辑自测：');
+  { const {evs, cap} = mk();
+    [0,1,2,3,4].forEach((c,i) => cap(c,'A', T0 + i*MIN));
+    const st = derive(evs, cfg, T0 + 5*MIN), j = judge(st, cfg, T0 + 5*MIN);
+    t('规则6：横排连线立即判胜', j.phase === 'ended' && j.winner === 'A' && j.reason === 'line'); }
+  { const {evs, cap} = mk();
+    cap(0,'A', T0);
+    const st = derive(evs, cfg, T0 + 1*MIN);
+    t('规则4：保护期内抢占被拒', !canCapture(st, cfg, 0, 'B', T0 + 10*MIN).ok);
+    t('规则4：满20分钟后可抢', canCapture(st, cfg, 0, 'B', T0 + 20*MIN).ok);
+    t('口径：重占己方格被拒', !canCapture(st, cfg, 0, 'A', T0 + 30*MIN).ok);
+    t('无主格可直接占领', canCapture(st, cfg, 5, 'B', T0 + 30*MIN).ok); }
+  { const {evs, cap, lock} = mk();
+    cap(0,'A', T0); cap(1,'A', T0); lock(0,'A', T0 + 5*MIN);
+    const st = derive(evs, cfg, T0 + 6*MIN);
+    t('规则5：CD内再锁被拒', !canLock(st, cfg, 1, 'A', T0 + 6*MIN).ok);
+    t('规则5：30分钟CD后可再锁', canLock(st, cfg, 1, 'A', T0 + 35*MIN).ok);
+    t('规则5：非己方不能锁', !canLock(st, cfg, 1, 'B', T0 + 35*MIN).ok);
+    t('规则5：永久格不能被抢', !canCapture(st, cfg, 0, 'B', T0 + 60*MIN).ok); }
+  { const {evs, cap} = mk();
+    for (let i = 0; i < 20; i++) cap(i, i % 2 ? 'B' : 'A', T0 + i*MIN);
+    const end = T0 + 19*MIN + 30*MIN;
+    const st = derive(evs, cfg, end + 1), j = judge(st, cfg, end + 1);
+    t('规则7：20格触发结算', j.phase === 'ended' && j.reason === 'settle');
+    t('规则7：占领/永久相同→最后占领者(B)判负', j.winner === 'A');
+    const evs2 = evs.concat([{ seq: 99, type:'capture', cell:24, team:'A', at: end + 5*MIN }]);
+    const st2 = derive(evs2, cfg, end + 10*MIN);
+    t('规则7：结算后事件被冻结', st2.cells[24].owner === null && judge(st2, cfg, end + 10*MIN).winner === 'A'); }
+  { const {evs, cap} = mk();
+    cap(0,'A',T0); cap(5,'A',T0+MIN); cap(10,'A',T0+2*MIN); cap(15,'A',T0+3*MIN);
+    [1,2,3,4,6,7,8,9,11,12,13,14,16,17,18,19].forEach((c,i) => cap(c,'B', T0 + (4+i)*MIN));
+    cap(20,'A', T0 + 20*MIN);
+    const st = derive(evs, cfg, T0 + 21*MIN);
+    t('口径：倒计时期间连线判胜(开关开)', judge(st, cfg, T0 + 21*MIN).reason === 'line');
+    const cfg2 = Object.assign({}, cfg, { lineWinsDuringCountdown: false });
+    const st2 = derive(evs, cfg2, T0 + 21*MIN);
+    t('口径：开关关时倒计时内不判线胜', judge(st2, cfg2, T0 + 21*MIN).phase === 'countdown'); }
+  { const {evs, cap, lock} = mk();
+    for (let i = 0; i < 20; i++) cap(i, i % 2 ? 'B' : 'A', T0 + i*MIN);
+    lock(0,'A', T0 + 30*MIN);
+    const st = derive(evs, cfg, T0 + 60*MIN), j = judge(st, cfg, T0 + 60*MIN);
+    t('规则7：占领相同→永久数决胜', j.phase === 'ended' && j.reason === 'settle' && j.winner === 'A'); }
+  { const {evs, cap} = mk();
+    cap(0,'A',T0); cap(1,'B',T0+MIN);
+    evs[1].uid = 'u-test';
+    evs.push({ seq:3, type:'undo', target:'u-test', at:T0 + 2*MIN });
+    const st = derive(evs, cfg, T0 + 2*MIN);
+    t('撤销：墓碑事件使被撤事件整体失效', st.cells[1].owner === null && st.capturedCount === 1); }
+  { const local = { epoch:0, config:cfg, events:[{seq:1,uid:'la',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[{seq:1,uid:'lb',type:'capture',cell:1,team:'B',at:T0+MIN}] };
+    const m = mergeDocs(local, remote);
+    t('同步：双端事件按 uid 合并去重', m.events.length === 2 && m.dropped.length === 0);
+    const st = derive(m.events, cfg, T0 + 2*MIN);
+    t('同步：合并后局面正确', st.cells[0].owner === 'A' && st.cells[1].owner === 'B'); }
+  { const local = { epoch:0, config:cfg, events:[{seq:1,uid:'la',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[
+      {seq:2,uid:'rb',type:'capture',cell:0,team:'B',at:T0 + 5*MIN},
+      {seq:3,uid:'rc',type:'lock',cell:5,team:'A',at:T0 + 6*MIN}] };
+    const m = mergeDocs(local, remote);
+    t('同步：保护期内互抢双双作废+未占先锁被拒（均不计入事件流）',
+      n(m.events) === 0 && m.conflicts === 2 && m.dropped.length === 3); }
+  { /* 防误删仅指重校验环节；争议冲突对本机事件同样生效 */
+    const cfgX = Object.assign(DEFAULT_CONFIG(), { protectMin: 999 });
+    const local = { epoch:0, config:cfgX, events:[{seq:1,uid:'la',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfgX, events:[{seq:2,uid:'rb',type:'capture',cell:0,team:'B',at:T0 + 5*MIN}] };
+    const m = mergeDocs(local, remote);
+    t('同步：争议冲突对本机事件同样作废（不被 keepUids 绕过）',
+      n(m.events) === 0 && m.conflicts === 2); }
+  { const evs = [{seq:1,uid:'la',type:'capture',cell:0,team:'A',at:T0}];
+    const m = mergeDocs({ epoch:1, config:cfg, events:[] }, { epoch:0, config:cfg, events:evs });
+    t('同步：清空战报(epoch升级)后旧事件作废', m.epoch === 1 && m.events.length === 0); }
+  { const cRemote = Object.assign(DEFAULT_CONFIG(), { updatedAt: T0 + 999, protectMin: 42 });
+    const m = mergeDocs(
+      { epoch:0, config:Object.assign(DEFAULT_CONFIG(), { updatedAt:T0 }), events:[] },
+      { epoch:0, config:cRemote, events:[] });
+    t('同步：config 按 updatedAt 后写者胜', m.config.protectMin === 42); }
+  { const evs = [{seq:1,uid:'la',type:'capture',cell:0,team:'A',at:T0},
+                 {seq:2,type:'undo',target:'nope',at:T0+MIN}];
+    const m = mergeDocs({ epoch:0, config:cfg, events:evs }, {});
+    t('同步：指向不存在事件的墓碑被丢弃', m.events.length === 1); }
+  { /* 冲突：不同设备 5 秒内先后占领同一站 → 双双作废（含本机事件） */
+    const local = { epoch:0, config:cfg, events:[{seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[{seq:1,uid:'rb-1',type:'capture',cell:0,team:'B',at:T0+3*1000}] };
+    const m = mergeDocs(local, remote);
+    const st = derive(m.events, cfg, T0 + MIN);
+    t('同步：保护期内抢占同一站→争议双双作废、站归无主',
+      n(m.events) === 0 && m.conflicts === 2 && st.cells[0].owner === null); }
+  { /* 冲突：同一台设备（单记录员/同浏览器多标签）先后录入两队 → 同样双双作废 */
+    const local = { epoch:0, config:cfg, events:[
+      {seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0},
+      {seq:2,uid:'ra-2',type:'capture',cell:0,team:'B',at:T0+3*1000}] };
+    const m = mergeDocs(local, {});
+    const st = derive(m.events, cfg, T0 + MIN);
+    t('同步：同设备录入两队保护期内互抢→同样双双作废',
+      n(m.events) === 0 && m.conflicts === 2 && st.cells[0].owner === null); }
+  { /* 同队近同时重复登记不算冲突：走正常校验，第二条按重占己方格被拒 */
+    const remote = { epoch:0, config:cfg, events:[
+      {seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0},
+      {seq:2,uid:'ra-2',type:'capture',cell:0,team:'A',at:T0+3*1000}] };
+    const m = mergeDocs({ epoch:0, config:cfg, events:[] }, remote);
+    t('同步：同队近同时重复登记不触发冲突（后者按重占拒绝）',
+      m.events.length === 1 && m.conflicts === 0 && m.events[0].uid === 'ra-1'); }
+  { /* 保护期内被另一队登记 → 争议双双作废（设备时钟偏差不影响判定） */
+    const local = { epoch:0, config:cfg, events:[{seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[{seq:1,uid:'rb-1',type:'capture',cell:0,team:'B',at:T0+MIN}] };
+    const m = mergeDocs(local, remote);
+    t('同步：保护期内两队先后登记同一站→双双作废（不受时钟差影响）',
+      n(m.events) === 0 && m.conflicts === 2); }
+  { /* 收敛：一端先判定并推送，另一端稍后才收到 → 同样作废（用户实测的分歧场景） */
+    const local = { epoch:0, config:cfg, events:[{seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[{seq:1,uid:'rb-1',type:'capture',cell:0,team:'B',at:T0+3*1000}] };
+    const first = mergeDocs(local, remote);                       // B 端判定并推送
+    const late = mergeDocs(local, { events: JSON.parse(JSON.stringify(first.events)) });   // A 端收到
+    t('同步：后收到判定的一端也作废（不再各自保留）',
+      n(late.events) === 0 && late.conflicts === 2
+      && derive(late.events, cfg, T0 + MIN).cells[0].owner === null);
+    const back = mergeDocs({ epoch:0, config:cfg, events: first.events },
+      { epoch:0, config:cfg, events: late.events });   // A 推回 B
+    t('同步：两端事件流合并且稳定（只有一条 void）',
+      n(back.events) === 0 && back.events.filter(e => e.type === 'void').length === 1); }
+  { /* 争议作废后封锁 20 分钟：期内不能占领，期后恢复 */
+    const evs = [
+      {seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0},
+      {seq:2,uid:'rb-1',type:'capture',cell:0,team:'B',at:T0+3*1000}];
+    const m = mergeDocs({ epoch:0, config:cfg, events: evs }, {});
+    const lockEnd = T0 + 3*1000 + 20*MIN;
+    const st = derive(m.events, cfg, lockEnd + MIN);
+    t('争议站：作废后封锁 20 分钟（期内不可占领）',
+      !canCapture(st, cfg, 0, 'A', lockEnd - 1000).ok && !canCapture(st, cfg, 0, 'B', T0 + 5*MIN).ok);
+    t('争议站：封锁期满后可占领', canCapture(st, cfg, 0, 'B', lockEnd + 1000).ok);
+    const cfg5 = Object.assign({}, cfg, { voidLockMin: 5 });
+    const st5 = derive(m.events, cfg5, lockEnd + MIN);
+    t('争议站：封锁时长可在设置里修改', !canCapture(st5, cfg5, 0, 'B', T0 + 4*MIN).ok
+      && canCapture(st5, cfg5, 0, 'B', T0 + 6*MIN).ok);
+    const later = mergeDocs({ epoch:0, config:cfg, events: m.events },
+      { epoch:0, config:cfg, events:[{seq:9,uid:'rc-1',type:'capture',cell:0,team:'C',at:T0 + 10*MIN}] });
+    const okLater = mergeDocs({ epoch:0, config:cfg, events: m.events },
+      { epoch:0, config:cfg, events:[{seq:9,uid:'rc-1',type:'capture',cell:0,team:'A',at:lockEnd + MIN}] });
+    t('争议站：远端在封锁期内的占领被丢弃，期满后的保留',
+      n(later.events) === 0 && n(okLater.events) === 1
+      && derive(okLater.events, cfg, lockEnd + 2*MIN).cells[0].owner === 'A'); }
+  { /* 保护期已过 → 正常合法抢占，双方都保留 */
+    const local = { epoch:0, config:cfg, events:[{seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[{seq:1,uid:'rb-1',type:'capture',cell:0,team:'B',at:T0+21*MIN}] };
+    const m = mergeDocs(local, remote);
+    const st = derive(m.events, cfg, T0 + 22*MIN);
+    t('同步：保护期已过的合法抢占不误伤',
+      m.events.length === 2 && m.conflicts === 0 && st.cells[0].owner === 'B'); }
+  { /* 被校验丢弃的事件，其撤销墓碑也随之丢弃 */
+    const local = { epoch:0, config:cfg, events:[{seq:1,uid:'ra-1',type:'capture',cell:0,team:'A',at:T0}] };
+    const remote = { epoch:0, config:cfg, events:[
+      {seq:2,uid:'rb-1',type:'capture',cell:0,team:'B',at:T0+5*1000},
+      {seq:3,uid:'rb-2',type:'undo',target:'rb-1',at:T0+6*1000}] };
+    const m = mergeDocs(local, remote);
+    t('同步：被丢弃事件的墓碑随之丢弃',
+      m.events.length === 1 && m.conflicts === 0 && m.events[0].uid === 'ra-1'); }
+  { const {evs, cap, lock} = mk();
+    cap(0,'A',T0); cap(6,'A',T0); cap(12,'A',T0); cap(18,'A',T0); lock(0,'A',T0+MIN);
+    const st = derive(evs, cfg, T0 + 2*MIN);
+    t('分析：距连线=1（对角差1格）', lineInfo(st.cells,'A').best === 4);
+    const comp = completingCells(st.cells,'A');
+    t('分析：识别出机会格(24)', comp.has(24) && comp.size === 1); }
+  console.log('结果：' + pass + ' 通过，' + fail + ' 失败');
+  return { pass, fail };
+}
+window.runSelfTests = runSelfTests;
+</script>
+
+<script>
+/* ================= store.js 段：事件读写 / localStorage / 撤销 ================= */
+const LS_KEY = 'metro-bingo-v1';
+
+function fixStore(o){
+  o.config = o.config || {};
+  if (!Array.isArray(o.config.stations) || o.config.stations.length !== 25){
+    o.config.stations = DEFAULT_STATIONS.slice();
+  }
+  if (!Array.isArray(o.config.teams) || !o.config.teams.length){
+    o.config = Object.assign(DEFAULT_CONFIG(), o.config);
+  }
+  o.config.protectMin      = o.config.protectMin      ?? 20;
+  o.config.lockCdMin       = o.config.lockCdMin       ?? 30;
+  o.config.endTriggerCells = o.config.endTriggerCells ?? 20;
+  o.config.endTimerMin     = o.config.endTimerMin     ?? 30;
+  o.config.voidLockMin     = o.config.voidLockMin     ?? 20;   // 争议站封锁时长
+  o.config.lineWinsDuringCountdown = o.config.lineWinsDuringCountdown !== false;
+  o.config.updatedAt = o.config.updatedAt || 0;   // 云同步 config 合并用（后写者胜）
+  o.events = Array.isArray(o.events) ? o.events : [];
+  o.events.forEach((e,i) => { if (e && !e.uid) e.uid = 'legacy-' + (e.seq != null ? e.seq : i); });
+  o.seq = o.seq || o.events.reduce((m,e) => Math.max(m, e.seq || 0), 0);
+  o.uidSeq = o.uidSeq || o.events.length;
+  o.epoch = o.epoch || 0;   // 「清空战报」时 +1；云同步合并只取相同 epoch 的事件
+  if (!o.device) o.device = 'r' + Math.random().toString(36).slice(2, 10);  // 事件 uid 前缀
+  o.sync = (o.sync && typeof o.sync === 'object') ? o.sync : {};
+  o.sync.endpoint = o.sync.endpoint || '';
+  o.sync.room = o.sync.room || '';
+  o.sync.readOnly = !!o.sync.readOnly;
+  return o;
+}
+function loadStore(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw){
+      const o = JSON.parse(raw);
+      if (o && o.config && o.events) return fixStore(o);
+    }
+  }catch(e){}
+  return fixStore({ config: DEFAULT_CONFIG(), events: [], seq: 0 });
+}
+const store = loadStore();
+function save(){
+  runtime.syncDirty = true;   // 本地有变更 → 下个同步周期推送（断网也不丢，恢复后补推）
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(store)); }catch(e){}
+}
+/* config 变更统一走这里：刷新 updatedAt，云同步时 config 后写者胜 */
+function saveCfg(){ store.config.updatedAt = Date.now(); save(); }
+
+function addEvent(ev){
+  ev.uid = store.device + '-' + (++store.uidSeq);   // 全局唯一，跨端去重靠它
+  ev.seq = ++store.seq;
+  store.events.push(ev);
+  save();
+  afterEventsChange();
+}
+
+/* 撤销已改为墓碑事件（type:'undo', target:被撤事件uid），derive 负责失效目标事件 */
+function undoneTargets(){
+  const s = new Set();
+  for (const e of store.events){
+    if (e.type === 'undo' && e.target) s.add(e.target);
+    else if (e.type === 'void' && Array.isArray(e.targets)) e.targets.forEach(u => s.add(u));
+  }
+  return s;
+}
+const isOp = e => e.type === 'capture' || e.type === 'lock';
+function liveEvents(){
+  const un = undoneTargets();
+  return store.events.filter(e => isOp(e) && !un.has(e.uid));
+}
+function cellHasLive(cellId){
+  const un = undoneTargets();
+  return store.events.some(e => isOp(e) && e.cell === cellId && !un.has(e.uid));
+}
+function undoTail(){
+  const live = liveEvents();
+  if (!live.length){ toast('没有可撤销的记录'); return; }
+  const target = live.reduce((m,e) => (e.seq > m.seq ? e : m), live[0]);
+  addEvent({ type:'undo', target: target.uid, at: Date.now() });
+  toast('已撤销最后一条记录');
+}
+function undoCellLast(cellId){
+  const un = undoneTargets();
+  let best = null;
+  for (const e of store.events){
+    if (isOp(e) && e.cell === cellId && !un.has(e.uid) && (!best || e.seq > best.seq)) best = e;
+  }
+  if (!best) return false;
+  addEvent({ type:'undo', target: best.uid, at: Date.now() });
+  return true;
+}
+/* 清空战报/重新开局：epoch+1 让云端旧事件整体作废（事件删除无法跨端合并，世代可以） */
+function clearGame(){
+  store.events = [];
+  store.epoch = (store.epoch || 0) + 1;
+  runtime.alertShownFor = null;
+  runtime.endDismissedSig = null;
+  save();
+}
+function afterEventsChange(){
+  runtime.endDismissedSig = null;
+  refresh();
+  if (runtime.tab === 'records' || runtime.tab === 'status') renderTab();
+}
+
+/* 校验入口：用填入的事件时间（而非设备当前时间）推算局面 */
+function validateCapture(cellId, teamId, at){
+  const st = derive(store.events, store.config, at);
+  return canCapture(st, store.config, cellId, teamId, at);
+}
+function validateLock(cellId, teamId, at){
+  const st = derive(store.events, store.config, at);
+  return canLock(st, store.config, cellId, teamId, at);
+}
+
+/* ================= 云同步段 =================
+   端点三种写法（设置页填写，随 localStorage 持久化）：
+   1) REST 自建：https://your-host/sync   —— 配合 sync-server/server.js 或 cloudflare-worker.js
+      GET {base}/rooms/{room}      -> 200 {rev,doc} | 404
+      PUT {base}/rooms/{room}      -> body {rev,doc}；200 {rev:rev+1} | 409 冲突
+   2) LeanCloud 国内直连：lc://AppID@AppKey@API域名（免费开发版即可，无 CAS，竞态可接受）
+   3) GitHub Gist：gh://token@gistId —— 用 gist 文件存文档，读改写无 CAS；
+      国内访问 api.github.com 不稳定，是三者中最不可靠的选项
+   只读观战模式只 GET 不 PUT。同步单位为整文档 {epoch, config, events}，合并逻辑在 mergeDocs。 */
+const GH_FILE = 'metro-bingo-sync.json';
+function parseEndpoint(u){
+  u = String(u || '').trim();
+  if (!u) throw new Error('端点为空');
+  if (u.startsWith('lc://')){
+    const m = u.slice(5).match(/^([^@]+)@([^@]+)@(.+)$/);
+    if (!m) throw new Error('LeanCloud 端点格式：lc://AppID@AppKey@API域名');
+    return { kind:'lc', id:m[1], key:m[2], base:m[3].replace(/\/+$/,'') };
+  }
+  if (u.startsWith('gh://')){
+    const m = u.slice(5).match(/^([^@]+)@([^@]+)$/);
+    if (!m) throw new Error('GitHub 端点格式：gh://token@gistId');
+    return { kind:'gh', token:m[1], gist:m[2] };
+  }
+  return { kind:'rest', base: u.replace(/\/+$/,'') };
+}
+function lcHeaders(ep){
+  return { 'X-LC-Id': ep.id, 'X-LC-Key': ep.key, 'Content-Type':'application/json' };
+}
+function ghHeaders(ep){
+  return {
+    'Authorization': 'Bearer ' + ep.token,
+    'Accept': 'application/vnd.github+json',
+    'Content-Type': 'application/json',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+}
+async function fetchJson(url, opts){
+  opts = opts || {};
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);   // 8s 超时，防止状态卡在"同步中"
+  try{
+    const r = await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+    const text = await r.text();
+    let j = null;
+    try{ j = text ? JSON.parse(text) : null; }catch(e){}
+    return { status: r.status, ok: r.ok, json: j };
+  } finally { clearTimeout(timer); }
+}
+const LC_CLASS = 'bingo_rooms';
+
+async function syncGet(){
+  const ep = parseEndpoint(store.sync.endpoint);
+  const roomName = String(store.sync.room).trim();
+  if (ep.kind === 'rest'){
+    const r = await fetchJson(ep.base + '/rooms/' + encodeURIComponent(roomName) + '?t=' + Date.now());
+    if (r.status === 404) return { rev:0, doc:null };
+    if (!r.ok) throw new Error('GET ' + r.status);
+    return { rev: (r.json && r.json.rev) || 0, doc: (r.json && r.json.doc) || null };
+  }
+  if (ep.kind === 'gh'){
+    const r = await fetchJson('https://api.github.com/gists/' + encodeURIComponent(ep.gist)
+      + '?t=' + Date.now(), { headers: ghHeaders(ep) });
+    if (r.status === 404) throw new Error('Gist 不存在，检查 gh://token@gistId');
+    if (r.status === 401) throw new Error('GitHub token 无效（401）');
+    if (r.status === 403) throw new Error('GitHub 限流或 token 无 gist 权限（403）');
+    if (!r.ok) throw new Error('GitHub GET ' + r.status);
+    const f = r.json && r.json.files && r.json.files[GH_FILE];
+    if (!f || !f.content) return { rev:0, doc:null };
+    let inner = null;
+    try{ inner = JSON.parse(f.content); }catch(e){}
+    return { rev: (inner && inner.rev) || 0, doc: (inner && inner.doc) || null };
+  }
+  const where = encodeURIComponent(JSON.stringify({ name: roomName }));
+  const r = await fetchJson(ep.base + '/1.1/classes/' + LC_CLASS + '?where=' + where, { headers: lcHeaders(ep) });
+  if (!r.ok) throw new Error('LeanCloud GET ' + r.status);
+  const results = (r.json && r.json.results) || [];
+  if (!results.length) return { rev:0, doc:null };
+  const o = results[0];
+  return { rev: o.rev || 0, doc: o.doc || null, objectId: o.objectId };
+}
+
+async function syncPut(remote, doc){
+  const ep = parseEndpoint(store.sync.endpoint);
+  const roomName = String(store.sync.room).trim();
+  if (ep.kind === 'rest'){
+    const r = await fetchJson(ep.base + '/rooms/' + encodeURIComponent(roomName),
+      { method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ rev: remote.rev, doc }) });
+    if (r.status === 409) throw new Error('conflict');
+    if (!r.ok) throw new Error('PUT ' + r.status);
+    return;
+  }
+  if (ep.kind === 'gh'){
+    /* gist 无 CAS：整文件覆盖为「本端刚合并完的文档」。冲突窗口 = GET 与 PATCH 之间
+       的几秒（本端推的是并集，只可能覆盖掉这几秒内别端的新写入，下个周期会再合并回来） */
+    const content = JSON.stringify({ rev:(remote.rev||0)+1, doc });
+    const r = await fetchJson('https://api.github.com/gists/' + encodeURIComponent(ep.gist),
+      { method:'PATCH', headers: ghHeaders(ep),
+        body: JSON.stringify({ files: { [GH_FILE]: { content } } }) });
+    if (r.status === 403) throw new Error('GitHub 限流或 token 无 gist 权限（403）');
+    if (!r.ok) throw new Error('GitHub PUT ' + r.status);
+    return;
+  }
+  if (remote.objectId){
+    const r = await fetchJson(ep.base + '/1.1/classes/' + LC_CLASS + '/' + remote.objectId,
+      { method:'PUT', headers: lcHeaders(ep), body: JSON.stringify({ rev:(remote.rev||0)+1, doc }) });
+    if (!r.ok) throw new Error('LeanCloud PUT ' + r.status);
+  } else {
+    const r = await fetchJson(ep.base + '/1.1/classes/' + LC_CLASS,
+      { method:'POST', headers: lcHeaders(ep), body: JSON.stringify({ name: roomName, rev:1, doc }) });
+    if (!r.ok) throw new Error('LeanCloud POST ' + r.status);
+  }
+}
+
+function setSyncStatus(st, err){
+  runtime.syncStatus = st;
+  runtime.syncErr = err ? String(err.message || err) : '';
+  if (st === 'ok') runtime.syncLastOk = Date.now();
+  renderSyncStatus();
+}
+function syncStatusText(){
+  const s = store.sync || {};
+  if (!s.endpoint || !s.room) return '未启用';
+  const st = runtime.syncStatus || 'off';
+  if (st === 'busy') return '同步中…';
+  if (st === 'err') return '失败：' + (runtime.syncErr || '未知错误') + '（将自动重试）';
+  if (st === 'ok') return '正常 · 上次成功 ' + fmtTime(runtime.syncLastOk || Date.now())
+    + (s.readOnly ? ' · 只读观战' : '');
+  return '等待首次同步…';
+}
+function renderSyncStatus(){
+  const s = store.sync || {};
+  const on = !!(s.endpoint && s.room);
+  const dot = qs('#syncDot');
+  if (dot){
+    if (!on){ dot.classList.add('hidden'); }
+    else {
+      dot.classList.remove('hidden');
+      dot.className = 'syncDot ' + (runtime.syncStatus === 'err' ? 'err'
+        : runtime.syncStatus === 'busy' ? 'busy' : 'ok');
+      dot.title = '云同步：' + syncStatusText();
+    }
+  }
+  /* 主界面同步栏 */
+  const barTxt = qs('#syncBarStatus');
+  if (barTxt) barTxt.textContent = on ? '☁️ ' + syncStatusText() : '☁️ 云同步未加入房间';
+  const barNow = qs('#barSyncNow'), barJoin = qs('#barSyncJoin'), barLeave = qs('#barSyncLeave');
+  if (barNow) barNow.classList.toggle('hidden', !on);
+  if (barJoin) barJoin.classList.toggle('hidden', on);
+  if (barLeave) barLeave.classList.toggle('hidden', !on);
+  const info = qs('#syncStatusInfo');
+  if (info) info.textContent = syncStatusText();
+}
+
+let syncBusy = false;
+async function syncNow(manual){
+  const s = store.sync;
+  if (!s || !s.endpoint || !s.room){ if (manual) toast('请先在设置里填写端点与房间名'); return; }
+  if (syncBusy) return;
+  syncBusy = true;
+  setSyncStatus('busy');
+  try{
+    const remote = await syncGet();
+    /* 本地事件传副本：mergeDocs 会重排 seq，无变化时不应改动本地 */
+    const merged = mergeDocs(
+      { epoch: store.epoch || 0, config: store.config,
+        events: store.events.map(e => Object.assign({}, e)) },
+      remote.doc || {}
+    );
+    let changed = false;
+    if (merged.epoch !== (store.epoch || 0)){ store.epoch = merged.epoch; changed = true; }
+    if (merged.config && merged.config !== store.config){ store.config = merged.config; changed = true; }
+    const curKey = store.events.map(e => e.uid).join('|');
+    const newKey = merged.events.map(e => e.uid).join('|');
+    if (newKey !== curKey){ store.events = merged.events; changed = true; }
+    if (merged.dropped.length && manual) toast('丢弃了 ' + merged.dropped.length + ' 条非法远端记录', true);
+    /* 冲突作废：自动同步也提示（数量变化时），手动同步总是提示 */
+    if (merged.conflicts && (manual || merged.conflicts !== (runtime.lastConflictCount || 0))){
+      toast(merged.conflicts + ' 条同一站的争议占领已双双作废，该站封锁 '
+        + (store.config.voidLockMin ?? 20) + ' 分钟', true);
+    }
+    runtime.lastConflictCount = merged.conflicts;
+    if (changed){
+      save();
+      afterEventsChange();
+      if (runtime.tab === 'settings') renderSettingsTab();
+    }
+    if (!s.readOnly && (runtime.syncDirty || !runtime.syncEverPushed)){
+      await syncPut(remote, { epoch: store.epoch || 0, config: store.config, events: store.events });
+      runtime.syncEverPushed = true;
+      runtime.syncDirty = false;
+    }
+    setSyncStatus('ok');
+  }catch(err){
+    setSyncStatus('err', err);
+    if (manual) toast('同步失败：' + (err && err.message || err), true);
+  } finally {
+    syncBusy = false;
+  }
+}
+
+/* ================= ui.js 段：渲染与交互 ================= */
+function qs(s){ return document.querySelector(s); }
+function esc(s){ return String(s).replace(/[&<>"']/g, m =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function teamOf(id){
+  return store.config.teams.find(t => t.id === id) || { id, name:'?', color:'#8a8f98' };
+}
+function toast(msg, longer){
+  const el = qs('#toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add('hidden'), longer ? 3800 : 2400);
+}
+async function copyText(s){
+  try{ await navigator.clipboard.writeText(s); return true; }
+  catch(e){
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = s; document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      ta.remove(); return !!ok;
+    }catch(e2){ return false; }
+  }
+}
+
+/* ---------- 运行时 UI 状态 ---------- */
+const runtime = {
+  view: 'normal', perspective: null, tab: 'status', disp: 'board',
+  sheetCell: null, alertShownFor: null, endDismissedSig: null,
+  st: null, j: null,
+  syncStatus:'off', syncErr:'', syncLastOk:0,       // 云同步状态（仅内存）
+  syncDirty:false, syncEverPushed:false,            // 本地有未推送变更 / 本次会话推送过
+  syncSheetOpen:false,                              // 云同步弹层是否打开（区分于格子弹层）
+  lastConflictCount:0,                              // 上次同步的冲突作废数（变化时提示）
+};
+
+/* ---------- 主刷新：每秒 + 每次事件变化 ---------- */
+function refresh(){
+  const now = Date.now();
+  const st = derive(store.events, store.config, now);
+  const j = judge(st, store.config, now);
+  runtime.st = st; runtime.j = j;
+  renderHeader(st, j, now);
+  renderTeams(st, j, now);
+  renderBoard(st, j, now);
+  renderProgress(st, j);
+  renderSyncStatus();           // 云同步状态点（顶栏）
+  renderMetroMap(st, j, now);   // metro-map.js：地图可见时更新标记层
+  if (runtime.sheetCell != null) updateSheetLive();
+  handleCountdownAlert(j, st);
+  handleEndOverlay(j, st, now);
+}
+
+function renderHeader(st, j, now){
+  qs('#clock').textContent = fmtTime(now);
+  const chip = qs('#phaseChip');
+  const names = { ready:'未开始', playing:'进行中', countdown:'结算倒计时', ended:'已结束' };
+  chip.textContent = names[j.phase] || j.phase;
+  chip.className = 'chip ' + j.phase;
+  const bar = qs('#cdBar');
+  if (j.phase === 'countdown'){
+    bar.classList.remove('hidden');
+    const remain = st.countdownEnd - now;
+    qs('#cdText').textContent = '结算倒计时 ' + fmtDur(remain) + ' · ' + fmtTime(st.countdownEnd) + ' 截止';
+    const total = store.config.endTimerMin * 60000;
+    qs('#cdFill').style.width = Math.max(0, Math.min(100, remain / total * 100)) + '%';
+  } else {
+    bar.classList.add('hidden');
+  }
+}
+
+function renderTeams(st, j, now){
+  const cfg = store.config;
+  qs('#teamCards').innerHTML = cfg.teams.map(t => {
+    const owned = st.cells.reduce((n,c) => n + (c.owner === t.id ? 1 : 0), 0);
+    const perm  = st.cells.reduce((n,c) => n + (c.owner === t.id && c.permanent ? 1 : 0), 0);
+    const li = lineInfo(st.cells, t.id);
+    let prog;
+    if (j.phase === 'ended'){
+      prog = j.winner === t.id ? '🏆 获胜' : (j.tie ? '平局' : '—');
+    } else if (j.phase === 'ready'){
+      prog = '未开始';
+    } else if (li.live === 0){
+      prog = '距连线：无可用线';
+    } else {
+      prog = '距连线 ' + li.best + '/5' + (li.need < 5 ? '（差' + li.need + '格）' : '');
+    }
+    const cd = st.teamCd[t.id];
+    const cdOk = !cd || now >= cd;
+    const cdTxt = j.phase === 'ended' ? '' :
+      '锁定技能：' + (cdOk ? '可用' : 'CD ' + fmtDur(cd - now));
+    return '<div class="teamCard">'
+      + '<div class="tRow">'
+      + '<span class="tDot" style="background:' + t.color + '"></span>'
+      + '<span class="tName">' + esc(t.name) + '</span>'
+      + '<span class="tStats">' + prog + '<br>占领 ' + owned + ' · 永久 ' + perm + '</span>'
+      + '</div>'
+      + (cdTxt ? '<div class="tCd' + (cdOk ? ' ok' : '') + '">' + cdTxt + '</div>' : '')
+      + '</div>';
+  }).join('');
+}
+
+/* 机会/威胁高亮集合：棋盘与线网图共用 */
+function computeHighlights(st, j){
+  const chance = new Set(), threat = new Set();
+  if (j.phase !== 'ended'){
+    const persp = runtime.perspective || (store.config.teams[0] && store.config.teams[0].id);
+    if (runtime.view === 'chance' && persp){
+      for (const id of completingCells(st.cells, persp)) chance.add(id);
+    } else if (runtime.view === 'threat' && persp){
+      for (const t of store.config.teams){
+        if (t.id === persp) continue;
+        for (const id of completingCells(st.cells, t.id)) threat.add(id);
+      }
+    }
+  }
+  return { chance, threat };
+}
+
+function renderBoard(st, j, now){
+  const cfg = store.config;
+  const { chance, threat } = computeHighlights(st, j);
+  qs('#board').innerHTML = st.cells.map(c => {
+    const team = c.owner != null ? teamOf(c.owner) : null;
+    let cls = 'cell', style = '';
+    if (team) style = 'background:' + withAlpha(team.color, .16) + ';border-color:' + team.color;
+    let inner = '<div class="cname">' + esc(c.name) + '</div>';
+    if (team) inner += '<div class="tag" style="background:' + team.color + '">' + esc(team.name.slice(0,1)) + '</div>';
+    if (c.permanent){
+      cls += ' perm';
+      inner += '<div class="lockIco">🔒</div>';
+    } else if (team && c.since != null && now < c.since + cfg.protectMin * 60000){
+      inner += '<div class="cd">' + fmtDur(c.since + cfg.protectMin * 60000 - now) + '</div>';
+    } else if (!team && st.voidLock && st.voidLock[c.id] > now){
+      inner += '<div class="cd">🚫封锁 ' + fmtDur(st.voidLock[c.id] - now) + '</div>';
+    }
+    if (chance.has(c.id)) cls += ' hl-chance';
+    if (threat.has(c.id)) cls += ' hl-threat';
+    return '<div class="' + cls + '" style="' + style + '" data-cell="' + c.id + '">' + inner + '</div>';
+  }).join('');
+  qs('#emptyHint').classList.toggle('hidden', st.capturedCount !== 0);
+}
+
+function renderProgress(st, j){
+  const target = store.config.endTriggerCells;
+  qs('#progFill').style.width = Math.min(100, st.capturedCount / target * 100) + '%';
+  qs('#progText').textContent = '已占 ' + st.capturedCount + '/' + target
+    + (j.phase === 'countdown' ? ' · 结算倒计时中' : '');
+}
+
+/* ---------- 视图开关与视角 ---------- */
+function renderPerspSel(){
+  const sel = qs('#perspSel');
+  sel.innerHTML = store.config.teams.map(t =>
+    '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+  if (runtime.perspective && store.config.teams.some(t => t.id === runtime.perspective)){
+    sel.value = runtime.perspective;
+  } else {
+    runtime.perspective = store.config.teams[0].id;
+    sel.value = runtime.perspective;
+  }
+}
+function updateViewBar(){
+  const seg = qs('#viewSeg');
+  [...seg.querySelectorAll('button')].forEach(b =>
+    b.classList.toggle('on', b.dataset.view === runtime.view));
+  const show = runtime.view !== 'normal';
+  qs('#perspSel').classList.toggle('hidden', !show);
+  const legend = qs('#viewLegend');
+  if (show){
+    legend.classList.remove('hidden');
+    const t = teamOf(runtime.perspective);
+    legend.textContent = runtime.view === 'chance'
+      ? '绿框闪烁：' + t.name + '再占 1 格即连线的站点'
+      : '红框闪烁：其他队伍再占 1 格即连线的站点';
+  } else {
+    legend.classList.add('hidden');
+  }
+}
+
+/* ---------- 倒计时提醒 / 结束遮罩 ---------- */
+function handleCountdownAlert(j, st){
+  const modal = qs('#alertModal');
+  if (j.phase !== 'countdown'){ modal.classList.add('hidden'); return; }
+  if (runtime.alertShownFor === st.countdownEnd) return;
+  runtime.alertShownFor = st.countdownEnd;
+  qs('#alertBody').textContent = '已占满 ' + store.config.endTriggerCells + ' 格，'
+    + store.config.endTimerMin + ' 分钟后（' + fmtTime(st.countdownEnd) + '）结算。'
+    + (store.config.lineWinsDuringCountdown ? '倒计时期间连成一线仍可立即获胜。' : '');
+  modal.classList.remove('hidden');
+}
+
+function endSig(j){
+  return j.phase === 'ended' ? (j.reason + '|' + j.winner + '|' + (j.endedAt || 0)) : null;
+}
+function handleEndOverlay(j, st, now){
+  const ov = qs('#endOverlay');
+  if (j.phase !== 'ended' || runtime.endDismissedSig === endSig(j)){
+    ov.classList.add('hidden'); return;
+  }
+  qs('#endModal').innerHTML = endModalHtml(j, st, now);
+  ov.classList.remove('hidden');
+  qs('#endLookBtn').onclick = () => {
+    runtime.endDismissedSig = endSig(j);
+    ov.classList.add('hidden');
+  };
+  qs('#endAgainBtn').onclick = () => {
+    if (confirm('清空战报，重新开局？（队伍与站名设置保留）')){
+      clearGame(); refresh(); renderTab();
+    }
+  };
+}
+function endReasonText(j){
+  if (j.reason === 'line'){
+    const t = teamOf(j.winner);
+    return t.name + '连成一线获胜（' + lineName(j.lineIndex) + '：'
+      + j.line.map(id => store.config.stations[id]).join('→') + '）';
+  }
+  if (j.tie) return '结算平局：占领数、永久数、最后占领时间全部相同';
+  const w = j.sorted[0], l = j.sorted[j.sorted.length - 1];
+  let basis = w.owned !== l.owned ? '占领数' : (w.perm !== l.perm ? '永久数' : '最后占领时间（晚者判负）');
+  return teamOf(j.winner).name + '结算获胜（按' + basis + '判定）';
+}
+function endModalHtml(j, st, now){
+  let html = '';
+  if (j.winner){
+    const t = teamOf(j.winner);
+    html += '<div class="winName" style="color:' + t.color + '">🏆 ' + esc(t.name) + ' 胜</div>';
+  } else {
+    html += '<div class="winName draw">🤝 平局</div>';
+  }
+  html += '<p class="muted" style="text-align:center;margin:6px 0 0">结束于 ' + fmtDate(j.endedAt || now) + '</p>';
+  if (j.reason === 'line'){
+    html += '<div class="card" style="box-shadow:none;margin-top:12px"><b>判定依据：先连成一线</b>'
+      + '<p style="margin:8px 0 0">' + lineName(j.lineIndex) + '：'
+      + j.line.map(id => esc(store.config.stations[id])).join(' → ') + '</p></div>';
+  } else {
+    html += '<div class="card" style="box-shadow:none;margin-top:12px"><b>判定依据：时间到，按表结算</b>'
+      + '<div class="endStats">' + j.sorted.map(s =>
+        '<div class="es"><div class="v">' + s.owned + '</div><div class="k">' + esc(s.name) + ' 占领</div></div>').join('')
+      + '<div class="es"><div class="v">→</div><div class="k">先比占领</div></div></div>'
+      + '<div class="endStats">' + j.sorted.map(s =>
+        '<div class="es"><div class="v">' + s.perm + '</div><div class="k">' + esc(s.name) + ' 永久</div></div>').join('')
+      + '<div class="es"><div class="v">→</div><div class="k">再比永久</div></div></div>'
+      + '<p class="muted" style="margin:8px 0 0">最后占领：'
+      + j.sorted.map(s => esc(s.name) + ' ' + (s.lastAt > 0 ? fmtTime(s.lastAt) : '—')).join(' · ')
+      + '（晚者判负）</p></div>';
+  }
+  html += '<p class="muted" style="text-align:center;margin-top:10px">' + esc(endReasonText(j)) + '</p>';
+  html += '<div class="modalBtns"><button class="btn" id="endLookBtn">回看棋盘</button>'
+    + '<button class="btn primary" id="endAgainBtn">再来一局</button></div>';
+  return html;
+}
+</script>
+
+<!-- 线网图（独立文件）：需在主逻辑之后、init 之前加载 -->
+<script>
+/* metro-map.js — 北京地铁线网图（数据源：beijing.json，RailMapGenerator 图数据）
+ *
+ * 依赖主文件中的：store / runtime / teamOf / esc / computeHighlights / qs
+ * 对主文件暴露：MAP_POS / buildMetroMap() / renderMetroMap(st, j, now)
+ *
+ * 坐标体系：beijing.json 的节点坐标（x 向东、y 向南，单位≈参考图像素/9）。
+ * 线路端点、折点、拐角半径、平行线偏移全部取自数据，不再手写坐标。
+ */
+
+/*__NET_DATA_START__*/
+/* 由 beijing.json（RailMapGenerator 图数据）自动精简生成（mapgen/gen_map.py）：lines / nodes / edges（边末尾为所属 zIndex 层） */
+const MAP_NET = {
+  lines: [['1号线','#c23a30'],['2号线','#006098'],['3号线','#ce093d'],['4号线','#008e9c'],['5号线','#a6217f'],['6号线','#d29700'],['7号线','#f6c582'],['8号线','#009b6b'],['9号线','#8fc31f'],['10号线','#009bc0'],['11号线','#ed796b'],['12号线','#bd6f16'],['13号线','#f9e700'],['14号线','#d5a7a1'],['15号线','#5b2c68'],['16号线','#76a32e'],['17号线','#00a9a9'],['18号线','#5554a2'],['19号线','#d6abc1'],['昌平线','#de82b2'],['亦庄线','#e40077'],['房山线','#e46022'],['S1线','#b35a20'],['首都机场线','#a29bbb'],['大兴机场线','#004a9f'],['西郊线','#e50619'],['亦庄T1线','#e5061b']],
+  nodes: [
+  [-20,0,0,'天安门西','mb'],
+  [20,0,0,'天安门东','mb'],
+  [-80,0,1,'西单','rb'],
+  [45,0,1,'王府井','rb'],
+  [85,0,1,'东单','rb'],
+  [145,0,1,'建国门','rt'],
+  [-145,0,1,'复兴门','lb'],
+  [-145,-30,0,'阜成门','lm'],
+  [-145,-60,1,'车公庄','lb'],
+  [-145,-105,1,'西直门','lb'],
+  [-70,-130,1,'积水潭','lt'],
+  [0,-130,1,'鼓楼大街','lb'],
+  [40,-130,0,'安定门','mt'],
+  [85,-130,1,'雍和宫','lb'],
+  [145,-105,1,'东直门','lt'],
+  [145,-72.5,1,'东四十条','lm'],
+  [145,-40,1,'朝阳门','rt'],
+  [85,45,1,'崇文门','rt'],
+  [140,40,0,'北京站','rm'],
+  [15,45,1,'前门','lt'],
+  [-50,45,0,'和平门','mt'],
+  [-80,45,1,'宣武门','lt'],
+  [-135,42.5,0,'长椿街','lb'],
+  [-80,-60,1,'平安里','lt'],
+  [-95,-105,0,'新街口','mb'],
+  [-80,-40,0,'西四','rm'],
+  [-80,-20,0,'灵境胡同','rm'],
+  [-195,-105,0,'动物园','mt'],
+  [-265,-120,1,'国家图书馆','lb'],
+  [-265,-150,0,'魏公村','rm'],
+  [-265,-180,1,'人民大学','rb'],
+  [-265,-220,1,'海淀黄庄','rt'],
+  [-225,-220,0,'知春里','mb'],
+  [-165,-220,1,'知春路','lb'],
+  [-70,-220,1,'牡丹园','mt'],
+  [-35,-220,0,'健德门','mt'],
+  [0,-220,1,'北土城','lb'],
+  [40,-220,0,'安贞门','mt'],
+  [85,-220,1,'惠新西街南口','rb'],
+  [160,-220,1,'芍药居','lt'],
+  [-165,-180,1,'大钟寺','lb'],
+  [160,-180,1,'光熙门','lb'],
+  [160,-150,0,'柳芳','rm'],
+  [0,-180,1,'安华桥','rb'],
+  [0,-150,0,'安德里北街','lm'],
+  [0,-95,0,'什刹海','lm'],
+  [20,-60,1,'南锣鼓巷','mt'],
+  [40,-40,0,'中国美术馆','lm'],
+  [45,-20,0,'金鱼胡同','rm'],
+  [85,-180,1,'和平西桥','lb'],
+  [85,-152.5,0,'和平里北街','rm'],
+  [85,-105,1,'北新桥','rb'],
+  [-35,-60,0,'北海北','mt'],
+  [85,-40,1,'东四','rt'],
+  [85,-70,0,'张自忠路','lm'],
+  [85,-20,0,'灯市口','rm'],
+  [245,-180,1,'三元桥','lt'],
+  [195,-220,1,'太阳宫','rt'],
+  [245,-125,0,'亮马桥','rm'],
+  [245,-100,0,'农业展览馆','rm'],
+  [245,-72.5,1,'团结湖','lt'],
+  [245,-40,1,'呼家楼','lt'],
+  [245,-20,0,'金台夕照','rm'],
+  [245,0,1,'国贸','lb'],
+  [245,75,1,'双井','lt'],
+  [195,-40,1,'东大桥','rb'],
+  [195,0,1,'永安里','lb'],
+  [-70,-180,1,'北太平庄','rt'],
+  [-120,-10,0,'太平桥','rm'],
+  [-120,65,0,'牛街','rm'],
+  [-300,-220,1,'苏州街','lt'],
+  [-340,-200,0,'火器营','lm'],
+  [-340,-130,0,'车道沟','rm'],
+  [-340,-180,1,'长春桥','rb'],
+  [-340,-60,1,'慈寿寺','lb'],
+  [-325,-30,0,'西钓鱼台','lm'],
+  [-305,0,1,'公主坟','lb'],
+  [-175,0,0,'南礼士路','mt'],
+  [-265,0,1,'军事博物馆','rb'],
+  [-175,-60,0,'车公庄西','mt'],
+  [-265,-60,1,'白石桥南','lb'],
+  [-300,-60,0,'花园桥','mt'],
+  [-265,-30,0,'白堆子','lm'],
+  [-265,50,1,'北京西站','rt'],
+  [-205,-40,0,'甘家口','lm'],
+  [-205,-20,0,'玉渊潭东门','lm'],
+  [-205,75,1,'达官营','rt'],
+  [-225,75,0,'湾子','mt'],
+  [-145,75,0,'广安门内','mb'],
+  [-80,75,1,'菜市口','rb'],
+  [-40,75,0,'虎坊桥','mt'],
+  [0,75,1,'珠市口','rb'],
+  [42.5,75,0,'桥湾','mt'],
+  [85,75,1,'磁器口','lb'],
+  [145,75,0,'广渠门内','mt'],
+  [185,75,0,'广渠门外','mb'],
+  [-305,50,0,'莲花桥','lm'],
+  [-305,95,1,'六里桥','lt'],
+  [-305,125,1,'西局','rt'],
+  [-285,75,0,'六里桥东','rb'],
+  [-335,125,1,'七里庄','lt'],
+  [-250,125,0,'东管头','mt'],
+  [-205,125,1,'丽泽商务区','lb'],
+  [-175,125,0,'菜户营','mt'],
+  [-150,125,0,'西铁营','mb'],
+  [-120,125,1,'景风门','lt'],
+  [-80,125,1,'北京南站','rb'],
+  [-40,125,0,'陶然桥','mt'],
+  [0,125,1,'永定门外','rt'],
+  [42.5,125,0,'景泰','mb'],
+  [85,125,1,'蒲黄榆','rt'],
+  [165,125,0,'方庄','mb'],
+  [245,125,1,'十里河','lb'],
+  [-80,100,0,'陶然亭','lm'],
+  [0,95,0,'天桥','lm'],
+  [85,95,0,'天坛东门','rm'],
+  [245,92.33,0,'劲松','rm'],
+  [245,107.66,0,'潘家园','rm'],
+  [295,95,0,'平乐园','rm'],
+  [285,123,0,'北工大西门','mb'],
+  [295,75,1,'九龙山','lt'],
+  [295,0,1,'大望路','lb'],
+  [295,-40,1,'金台路','lt'],
+  [295,-72.5,1,'朝阳公园','rb'],
+  [295,-110,0,'枣营','rm'],
+  [295,-132.5,0,'东风北桥','rm'],
+  [295,-155,0,'将台','rm'],
+  [305,-180,0,'高家园','mt'],
+  [275,-235,0,'望京南','lb'],
+  [262.5,-247.5,0,'阜通','rt'],
+  [255,-275,1,'望京','lb'],
+  [160,-275,1,'望京西','rt'],
+  [122.5,-275,0,'关庄','mb'],
+  [85,-275,1,'大屯路东','rt'],
+  [40,-275,0,'安立路','mt'],
+  [0,-275,1,'奥林匹克公园','lb'],
+  [-70,-275,0,'北沙滩','mt'],
+  [-137.5,-275,0,'清华东路西口','mb'],
+  [0,-252,0,'奥体中心','rm'],
+  [85,-247,0,'惠新西街北口','rm'],
+  [-5,-305,0,'森林公园南门','rt'],
+  [-17.5,-317.5,0,'林萃桥','lb'],
+  [-25,-330,0,'永泰庄','lm'],
+  [-25,-345,0,'西小口','lm'],
+  [-25,-360,0,'育新','rm'],
+  [-25,-375,1,'霍营','rt'],
+  [130,-375,0,'北苑','mb'],
+  [85,-375,1,'立水桥','lb'],
+  [-80,-375,0,'回龙观','mb'],
+  [-125,-375,0,'龙泽','mb'],
+  [-165,-295,0,'上地','lm'],
+  [-165,-255,0,'五道口','lm'],
+  [-137.5,-320,0,'朱房北','mt'],
+  [-171,-420,0,'生命科学园','lm'],
+  [-168,-355,1,'西二旗','lm'],
+  [-168,-327.5,1,'清河站','lm'],
+  [85,-315,0,'北苑路北','rm'],
+  [85,-345,0,'立水桥南','lm'],
+  [85,-395,0,'天通苑南','rm'],
+  [85,-440,0,'天通苑北','mt'],
+  [85,-415,1,'天通苑','lt'],
+  [-25,-415,1,'回龙观东大街','rt'],
+  [-60,-445,0,'平西府','mt'],
+  [-115,-445,0,'育知路','mt'],
+  [-171,-445,1,'朱辛庄','lm'],
+  [-171,-465,0,'巩华城','lm'],
+  [-171,-485,0,'沙河','rm'],
+  [-171,-505,0,'沙河高教园','lm'],
+  [-171,-525,0,'南邵','rm'],
+  [-195,-545,0,'北邵洼','mb'],
+  [-242.5,-545,0,'昌平东关','mb'],
+  [-290,-545,0,'昌平','mb'],
+  [-337.5,-545,0,'十三陵景区','mb'],
+  [-385,-545,0,'昌平西山口','mb'],
+  [-375,-60,0,'海淀五路居','mt'],
+  [-415,-60,0,'田村','mt'],
+  [-455,-60,0,'廖公庄','mb'],
+  [-495,-60,0,'西黄村','mt'],
+  [-525,-50,0,'杨庄','rb'],
+  [-630,-32,0,'四道桥','mb'],
+  [-595,-35,1,'金安桥','lt'],
+  [-555,-35,1,'苹果园','mb'],
+  [-340,0,0,'万寿路','mt'],
+  [-375,0,0,'五棵松','mb'],
+  [-410,0,0,'玉泉路','mt'],
+  [-445,0,0,'八宝山','mb'],
+  [-480,0,0,'八角游乐园','mt'],
+  [-515,0,0,'古城','mb'],
+  [-305,150,0,'泥洼','rm'],
+  [-305,170,1,'丰台站','mb'],
+  [-265,185,1,'首经贸','rb'],
+  [-195,185,0,'纪家庙','mt'],
+  [-80,185,1,'角门西','lt'],
+  [-40,185,0,'角门东','mt'],
+  [0,185,1,'大红门','lb'],
+  [42.5,185,0,'石榴庄','mb'],
+  [85,185,1,'宋家庄','rb'],
+  [175,185,0,'成寿寺','mt'],
+  [240,180,0,'分钟寺','lt'],
+  [-150,220,0,'新发地','rt'],
+  [-80,225,1,'新宫','rm'],
+  [-70,315,0,'大兴新城','lb'],
+  [-155,185,1,'草桥','lt'],
+  [-80,155,0,'马家堡','lm'],
+  [-80,205,0,'公益西桥','lm'],
+  [-175,270,0,'西红门','lm'],
+  [0,145,0,'木樨园','rm'],
+  [0,165,0,'海户屯','rm'],
+  [0,215,0,'大红门南','rm'],
+  [0,245,0,'和义','lm'],
+  [10,280,0,'东高地','rt'],
+  [30,300,0,'火箭万源','lb'],
+  [50,320,0,'五福堂','lb'],
+  [70,340,0,'德茂','lb'],
+  [90,360,0,'瀛海','mb'],
+  [85,150,0,'刘家窑','rm'],
+  [90,220,0,'肖村','lb'],
+  [102.5,232.5,0,'小红门','rt'],
+  [115,245,0,'旧宫','lb'],
+  [127.5,257.5,0,'亦庄桥','rt'],
+  [140,270,0,'亦庄文化园','lb'],
+  [152.5,282.5,0,'万源街','rt'],
+  [165,295,0,'荣京东街','lb'],
+  [180,310,1,'荣昌东街','rm'],
+  [240,335,0,'同济南路','mb'],
+  [305,335,0,'经海路','mt'],
+  [370,335,0,'次渠南','mb'],
+  [455,335,1,'次渠','lb'],
+  [290,170,0,'周家庄','rt'],
+  [330,210,0,'十八里店','rt'],
+  [370,250,0,'北神树','rt'],
+  [410,290,0,'次渠北','rt'],
+  [490,370,0,'嘉会湖','mb'],
+  [500,335,0,'亦庄火车站','mt'],
+  [410,-380,0,'2号航站楼','mt'],
+  [490,-380,0,'3号航站楼','mt'],
+  [-332.12,-220,1,'巴沟','lm'],
+  [-375,-255,0,'颐和园西门','mt'],
+  [-415,-255,0,'茶棚','mb'],
+  [-465,-295,0,'国家植物园','rt'],
+  [-490,-295,0,'香山','mb'],
+  [-595,-75,0,'模式口','rm'],
+  [-595,0,0,'北辛安','lm'],
+  [-595,25,0,'新首钢','mb'],
+  [-265,-250,0,'中关村','rm'],
+  [-265,-275,0,'北京大学东门','rm'],
+  [-265,-300,0,'圆明园','rm'],
+  [-300,-325,1,'西苑','rt'],
+  [-340,-325,0,'北宫门','mb'],
+  [-380,-325,0,'安河桥北','mt'],
+  [-300,-150,0,'万寿寺','lm'],
+  [-300,-180,1,'苏州桥','lt'],
+  [-300,-270,0,'万泉河桥','lm'],
+  [-300,-350,0,'农大南路','lm'],
+  [-300,-375,1,'马连洼','lm'],
+  [-300,-400,0,'西北旺','lm'],
+  [-330,-450,0,'永丰','mt'],
+  [-300,-425,0,'永丰南','rm'],
+  [-205,-60,1,'二里沟','lt'],
+  [-110,-295,0,'学知园','lm'],
+  [-115,-315,0,'清河小营桥','rt'],
+  [-110,-275,1,'六道口','rb'],
+  [-110,-240,0,'学院桥','lm'],
+  [-110,-220,1,'西土城','lb'],
+  [-110,-180,1,'蓟门桥','mb'],
+  [-367.5,-450,0,'屯佃','mb'],
+  [-405,-450,0,'稻香湖路','mt'],
+  [-442.5,-450,0,'温阳路','mb'],
+  [-480,-450,0,'北安河','mt'],
+  [-205,95,0,'红莲南路','lm'],
+  [-250,170,1,'东管头南','mt'],
+  [-340,150,0,'丰台东大街','lm'],
+  [-340,170,1,'丰台南路','lb'],
+  [-340,205,0,'科怡路','lm'],
+  [-340,230,0,'丰台科技园','lm'],
+  [-340,260,1,'郭公庄','rb'],
+  [-290,210,0,'花乡东桥','rb'],
+  [-315,235,0,'白盆窑','rb'],
+  [-395,170,0,'富丰桥','mb'],
+  [-420,170,0,'看丹','mt'],
+  [-445,170,0,'榆树庄','mb'],
+  [-385,125,0,'大井','mt'],
+  [-425,125,0,'郭庄子','mt'],
+  [-465,125,0,'大瓦窑','mt'],
+  [-505,125,0,'园博园','mt'],
+  [-545,125,0,'张郭庄','mb'],
+  [0,470,0,'大兴机场','rm'],
+  [-175,290,0,'高米店北','rm'],
+  [-175,310,0,'高米店南','lm'],
+  [-175,330,0,'枣园','rm'],
+  [-175,350,0,'清源路','lm'],
+  [-175,370,0,'黄村西大街','rm'],
+  [-175,390,0,'黄村火车站','lm'],
+  [-175,410,0,'义和庄','rm'],
+  [-175,430,0,'生物医药基地','lm'],
+  [-175,450,0,'天宫院','rm'],
+  [295,-275,0,'望京东','mt'],
+  [335,-310,0,'崔各庄','rm'],
+  [335,-332.5,0,'马泉营','rm'],
+  [335,-355,0,'孙河','rm'],
+  [335,-375,0,'国展','lm'],
+  [335,-395,0,'花梨坎','lm'],
+  [335,-417.5,0,'后沙峪','lm'],
+  [380,-440,0,'南法信','mt'],
+  [435,-440,0,'石门','mt'],
+  [490,-440,0,'顺义','mt'],
+  [545,-440,0,'俸伯','mt'],
+  [255,-295,0,'东湖渠','lm'],
+  [255,-315,0,'来广营','rm'],
+  [255,-335,0,'善各庄','lm'],
+  [330,75,0,'大郊亭','mt'],
+  [360,90,0,'化工','rm'],
+  [352.5,77.5,0,'百子湾','rt'],
+  [360,107.5,0,'南楼梓庄','rm'],
+  [360,125,0,'欢乐谷景区','lm'],
+  [375,135,0,'垡头','mb'],
+  [400,135,0,'双合','mt'],
+  [425,135,0,'焦化厂','mb'],
+  [450,135,0,'黄厂','mt'],
+  [475,135,0,'郎辛庄','mb'],
+  [500,135,0,'黑庄户','mt'],
+  [330,0,0,'四惠','mb'],
+  [365,0,0,'四惠东','mt'],
+  [395,0,0,'高碑店','mb'],
+  [425,0,0,'传媒大学','mt'],
+  [455,0,0,'双桥','mb'],
+  [485,0,0,'管庄','mt'],
+  [515,0,0,'八里桥','mb'],
+  [545,10,0,'通州北苑','rt'],
+  [560,25,0,'果园','lb'],
+  [575,40,0,'九棵树','lb'],
+  [590,55,0,'梨园','lb'],
+  [605,70,0,'临河里','rt'],
+  [620,85,0,'土桥','rm'],
+  [525,135,0,'万盛西','mb'],
+  [550,135,0,'万盛东','mt'],
+  [575,135,0,'群芳','mb'],
+  [600,135,0,'高楼金','mt'],
+  [625,155,1,'花庄','rm'],
+  [585,180,1,'环球度假区','lm'],
+  [330,-40,0,'十里堡','mb'],
+  [365,-40,0,'青年路','mt'],
+  [440,-40,0,'褡裢坡','mt'],
+  [465,-40,0,'黄渠','mb'],
+  [490,-40,0,'常营','mt'],
+  [520,-40,0,'草房','mb'],
+  [550,-40,0,'物资学院路','mt'],
+  [580,-35,0,'通州北关','rt'],
+  [602.5,-12.5,0,'通运门','rt'],
+  [625,10,0,'北运河西','lb'],
+  [660,15,0,'北运河东','mb'],
+  [685,15,0,'郝家府','mt'],
+  [710,15,0,'东夏园','mb'],
+  [735,15,0,'潞城','mt'],
+  [-355,275,0,'大葆台','lt'],
+  [-370,290,0,'稻田','rb'],
+  [-400,320,0,'篱笆房','rb'],
+  [-385,305,0,'长阳','lt'],
+  [-415,335,0,'广阳城','lt'],
+  [-430,350,0,'良乡大学城北','rm'],
+  [-445,365,0,'良乡大学城','rb'],
+  [-470,370,0,'良乡大学城西','mb'],
+  [-497.5,370,0,'良乡南关','mt'],
+  [-525,370,0,'苏庄','mb'],
+  [-555,370,1,'阎村东','mt'],
+  [-585,370,0,'紫草坞','mb'],
+  [-612.5,370,0,'阎村','mt'],
+  [-640,370,0,'星城','mb'],
+  [-667.5,370,0,'大石河东','mt'],
+  [-695,370,0,'马各庄','mb'],
+  [-722.5,370,0,'饶乐府','lb'],
+  [-750,350,0,'房山城关','rt'],
+  [-770,330,0,'燕山','mt'],
+  [200,290,0,'亦创会展中心','rm'],
+  [220,270,0,'经海一路','rm'],
+  [235,255,0,'定海园西','lt'],
+  [250,240,0,'定海园','mt'],
+  [165,332.5,0,'亦庄同仁','lm'],
+  [165,345,0,'鹿圈东','rm'],
+  [165,357.5,0,'泰河路','lm'],
+  [165,370,0,'九号村','rm'],
+  [165,382.5,0,'四海庄','lm'],
+  [165,395,0,'太和桥北','rm'],
+  [165,407.5,0,'瑞合庄','lm'],
+  [165,420,0,'融兴街','rm'],
+  [165,432.5,0,'屈庄','lm'],
+  [165,445,0,'老观里','rm'],
+  [-655,-32,0,'桥户营','mt'],
+  [-680,-5,0,'上岸','lm'],
+  [-680,15,0,'栗园庄','rm'],
+  [-700,35,0,'小园','mb'],
+  [-730,35,0,'石厂','mt'],
+  [-205,0,1,'木樨地','rb'],
+  [-445,-275,0,'万安','rm'],
+  [445,-330,2,'',''],
+  [393.17,-286.11,2,'',''],
+  [-340,-239.64,2,'',''],
+  [-140,160,2,'',''],
+  [50,-50,2,'',''],
+  [-120,245,2,'',''],
+  [395,-340,2,'',''],
+  [385,-300,2,'',''],
+  [465,-350,2,'',''],
+  [445,-340,2,'',''],
+  [425,-350,2,'',''],
+  [-470,170,0,'洪泰庄','mt'],
+  [-495,170,0,'宛平城','mb'],
+  [195,-180,1,'西坝河','lb'],
+  [195,-125,0,'左家庄','rm'],
+  [195,-72.5,1,'工人体育场','lt'],
+  [145,-332.5,0,'红军营','lm'],
+  [145,-390,0,'清河营','rm'],
+  [145,-415,1,'天通苑东','rm'],
+  [145,-445,0,'未来科学城','rm'],
+  [145,-465,0,'未来科学城北','mt'],
+  [-375,-115,0,'四季青桥','lm'],
+  [-375,-150,0,'蓝靛厂','lm'],
+  [-35,-180,0,'马甸桥','mb'],
+  [40,-180,0,'安贞桥','mt'],
+  [270,-180,0,'将台西','mb'],
+  [335,-180,0,'驼房营','mb'],
+  [360,-180,0,'东坝西','mt'],
+  [390,-177,1,'东坝北','rm'],
+  [330,-72.5,0,'石佛营','mt'],
+  [355,-77.5,0,'朝阳站','rm'],
+  [365,-100,0,'姚家园','rm'],
+  [365,-125,0,'东坝南','rm'],
+  [365,-150,0,'东坝','rm'],
+  [-247.5,-375,0,'上地软件园','mb'],
+  [-195,-375,0,'东北旺','mt'],
+  [-135,-405,0,'龙泽西','rb'],
+  [-105,-415,0,'回龙观西大街','mt'],
+  [-65,-415,0,'文华路','mb'],
+  [30,-415,0,'霍营东','mb'],
+  [115,-415,0,'太平庄','mt'],
+  [220,100,0,'潘家园西','lb'],
+  [760,40,0,'潞阳','mb'],
+  [451.63,-309.48,2,'','']
+  ],
+  edges: [
+  [42,14,12,0,0,0,0,7,-6],
+  [66,435,16,0,0,0,0,7,-6],
+  [435,112,16,0,0,0,0,7,-6],
+  [14,56,23,0,0,0,0,500,-6],
+  [0,1,0,0,0,0,0,10,-5],
+  [1,3,0,0,0,0,0,10,-5],
+  [2,0,0,0,0,0,0,10,-5],
+  [3,4,0,0,0,0,0,0,-5],
+  [4,5,0,0,0,0,0,0,-5],
+  [5,66,0,0,0,0,0,0,-5],
+  [6,77,0,0,0,0,0,0,-5],
+  [63,121,0,0,0,0,0,0,-5],
+  [66,63,0,0,0,0,0,0,-5],
+  [76,182,0,0,0,0,0,0,-5],
+  [78,76,0,0,0,0,0,0,-5],
+  [78,392,0,0,0,0,0,10,-5],
+  [121,321,0,0,0,0,0,0,-5],
+  [182,183,0,0,0,0,0,0,-5],
+  [183,184,0,0,0,0,0,0,-5],
+  [321,322,0,0,0,0,0,0,-5],
+  [322,323,0,0,0,0,0,0,-5],
+  [323,324,0,0,0,0,0,0,-5],
+  [324,325,0,0,0,0,0,0,-5],
+  [325,326,0,0,0,0,0,0,-5],
+  [326,327,0,0,0,0,0,0,-5],
+  [327,328,0,0,0,0,0,7,-5],
+  [328,329,0,0,0,0,0,0,-5],
+  [329,330,0,0,0,0,0,0,-5],
+  [330,331,0,0,0,0,0,0,-5],
+  [331,332,0,0,0,0,0,0,-5],
+  [332,333,0,0,0,0,0,0,-5],
+  [333,338,0,0,1,0,3,7,-5],
+  [338,339,0,1,1,3,3,25.5,-5],
+  [392,77,0,0,0,0,0,10,-5],
+  [5,18,1,0,0,0,0,7,-5],
+  [6,7,1,0,0,0,0,0,-5],
+  [6,22,1,0,0,0,0,7,-5],
+  [7,8,1,0,0,0,0,0,-5],
+  [8,9,1,0,0,0,0,0,-5],
+  [10,9,1,1,0,0,0,20,-5],
+  [10,11,1,0,0,0,0,0,-5],
+  [11,12,1,0,0,0,0,0,-5],
+  [12,13,1,0,0,0,0,0,-5],
+  [13,14,1,1,0,0,0,20,-5],
+  [14,15,1,0,0,0,0,0,-5],
+  [15,16,1,0,0,0,0,0,-5],
+  [16,5,1,0,0,0,0,0,-5],
+  [17,19,1,0,0,0,0,0,-5],
+  [18,17,1,0,1,0,0,7,-5],
+  [19,20,1,0,0,0,0,0,-5],
+  [20,21,1,0,0,0,0,0,-5],
+  [22,21,1,0,1,0,0,7,-5],
+  [2,21,3,0,0,0,0,0,-5],
+  [9,27,3,0,0,0,0,0,-5],
+  [9,24,3,1,0,0,0,18.33,-5],
+  [23,25,3,0,0,0,0,0,-5],
+  [24,23,3,1,0,0,0,20,-5],
+  [25,26,3,0,0,0,0,0,-5],
+  [26,2,3,0,0,0,0,0,-5],
+  [28,29,3,0,1,0,0,0,-5],
+  [29,30,3,0,0,0,0,0,-5],
+  [31,30,3,0,0,0,0,10,-5],
+  [89,21,3,0,0,0,0,0,-5],
+  [89,113,3,0,0,0,0,0,-5],
+  [106,203,3,0,0,0,0,0,-5],
+  [113,106,3,0,0,0,0,0,-5],
+  [192,204,3,0,0,0,0,0,-5],
+  [203,192,3,0,0,0,0,0,-5],
+  [204,200,3,0,0,0,0,0,-5],
+  [205,287,3,0,0,0,0,0,-5],
+  [244,31,3,0,0,0,0,0,-5],
+  [245,244,3,0,0,0,0,0,-5],
+  [245,246,3,0,0,0,0,0,-5],
+  [247,246,3,1,0,0,0,20,-5],
+  [247,248,3,0,0,0,0,0,-5],
+  [248,249,3,0,0,0,0,0,-5],
+  [288,287,3,0,0,0,0,0,-5],
+  [288,289,3,0,0,0,0,0,-5],
+  [289,290,3,0,0,0,0,0,-5],
+  [290,291,3,0,0,0,0,0,-5],
+  [291,292,3,0,0,0,0,0,-5],
+  [292,293,3,0,0,0,0,0,-5],
+  [293,294,3,0,0,0,0,0,-5],
+  [294,295,3,0,0,0,0,0,-5],
+  [399,205,3,1,0,0,0,20,-5],
+  [399,200,3,1,0,0,0,20,-5],
+  [4,17,4,0,0,0,0,0,-5],
+  [13,51,4,0,0,0,0,0,-5],
+  [17,93,4,0,0,0,0,0,-5],
+  [38,49,4,0,0,0,0,0,-5],
+  [38,139,4,0,0,0,0,0,-5],
+  [49,50,4,0,0,0,0,0,-5],
+  [50,13,4,0,0,0,0,0,-5],
+  [51,54,4,0,0,0,0,0,-5],
+  [53,55,4,0,0,0,0,0,-5],
+  [54,53,4,0,0,0,0,0,-5],
+  [55,4,4,0,0,0,0,0,-5],
+  [93,115,4,0,0,0,0,0,-5],
+  [110,215,4,0,0,0,0,0,-5],
+  [115,110,4,0,0,0,0,0,-5],
+  [133,156,4,0,0,0,0,0,-5],
+  [139,133,4,0,0,0,0,0,-5],
+  [147,147,4,0,0,0,0,0,-5],
+  [147,158,4,0,0,0,0,0,-5],
+  [156,157,4,0,0,0,0,0,-5],
+  [157,147,4,0,0,0,0,0,-5],
+  [158,160,4,0,0,0,0,0,-5],
+  [160,159,4,0,0,0,0,0,-5],
+  [215,196,4,0,0,0,0,0,-5],
+  [8,23,5,0,0,0,0,0,-5],
+  [8,79,5,0,0,0,0,0,-5],
+  [16,53,5,0,0,0,0,0,-5],
+  [16,65,5,0,0,0,0,10,-5],
+  [23,52,5,0,0,0,0,0,-5],
+  [46,398,5,0,0,0,0,7,-5],
+  [52,46,5,0,0,0,0,0,-5],
+  [53,398,5,0,0,0,0,7,-5],
+  [61,122,5,0,0,0,0,0,-5],
+  [65,61,5,0,0,0,0,0,-5],
+  [74,174,5,0,0,0,0,0,-5],
+  [79,258,5,0,0,0,0,10,-5],
+  [80,81,5,0,0,0,0,0,-5],
+  [80,258,5,0,0,0,0,10,-5],
+  [81,74,5,0,0,0,0,0,-5],
+  [122,340,5,0,0,0,0,0,-5],
+  [174,175,5,0,0,0,0,0,-5],
+  [175,176,5,0,0,0,0,0,-5],
+  [176,177,5,0,0,0,0,0,-5],
+  [177,178,5,0,0,0,0,7,-5],
+  [178,181,5,0,1,0,-3,7,-5],
+  [181,180,5,0,0,-3,-3,7.5,-5],
+  [340,341,5,0,0,0,0,0,-5],
+  [341,342,5,0,0,0,0,0,-5],
+  [342,343,5,0,0,0,0,0,-5],
+  [343,344,5,0,0,0,0,0,-5],
+  [344,345,5,0,0,0,0,0,-5],
+  [345,346,5,0,0,0,0,0,-5],
+  [346,347,5,0,0,0,0,7,-5],
+  [347,348,5,0,0,0,0,0,-5],
+  [349,348,5,0,0,0,0,7,-5],
+  [349,350,5,0,1,0,0,0,-5],
+  [350,351,5,0,0,0,0,0,-5],
+  [351,352,5,0,0,0,0,0,-5],
+  [352,353,5,0,0,0,0,0,-5],
+  [64,120,6,0,0,0,0,0,-5],
+  [83,87,6,0,1,0,0,7,-5],
+  [86,88,6,0,0,0,0,0,-5],
+  [87,86,6,0,0,0,0,0,-5],
+  [89,90,6,0,0,0,0,0,-5],
+  [90,91,6,0,0,0,0,0,-5],
+  [91,92,6,0,0,0,0,0,-5],
+  [92,93,6,0,0,0,0,0,-5],
+  [93,94,6,0,0,0,0,0,-5],
+  [94,95,6,0,0,0,0,0,-5],
+  [95,64,6,0,0,0,0,0,-5],
+  [120,310,6,0,0,0,0,0,-5],
+  [310,312,6,0,0,0,0,7,-5],
+  [311,313,6,0,0,0,0,0,-5],
+  [312,311,6,0,1,0,0,7,-5],
+  [313,314,6,0,0,0,0,0,-5],
+  [315,314,6,1,0,0,0,20,-5],
+  [315,316,6,0,0,0,0,0,-5],
+  [316,317,6,0,0,0,0,0,-5],
+  [317,318,6,0,0,0,0,0,-5],
+  [318,319,6,0,0,0,0,0,-5],
+  [319,320,6,0,0,0,0,0,-5],
+  [320,334,6,0,0,0,0,0,-5],
+  [334,335,6,0,0,0,0,0,-5],
+  [335,336,6,0,0,0,0,0,-5],
+  [336,337,6,0,0,0,0,0,-5],
+  [337,338,6,1,0,0,-3,20,-5],
+  [338,339,6,1,1,-3,-3,20,-5],
+  [3,19,7,0,0,0,0,7,-5],
+  [11,45,7,0,0,0,0,0,-5],
+  [36,43,7,0,0,0,0,0,-5],
+  [36,138,7,0,0,0,0,0,-5],
+  [45,46,7,0,0,0,0,7,-5],
+  [46,47,7,0,0,0,0,0,-5],
+  [48,47,7,0,0,0,0,7,-5],
+  [48,3,7,0,0,0,0,0,-5],
+  [91,19,7,0,0,0,0,7,-5],
+  [91,114,7,0,0,0,0,0,-5],
+  [108,206,7,0,0,0,0,0,-5],
+  [114,108,7,0,0,0,0,0,-5],
+  [135,140,7,0,0,0,0,7,-5],
+  [138,135,7,0,0,0,0,0,-5],
+  [140,141,7,0,0,0,0,0,-5],
+  [142,141,7,0,0,0,0,7,-5],
+  [142,143,7,0,0,0,0,0,-5],
+  [143,144,7,0,0,0,0,0,-5],
+  [144,145,7,0,0,0,0,0,-5],
+  [145,161,7,0,0,0,0,0,-5],
+  [162,161,7,1,0,0,0,20,-5],
+  [162,163,7,0,0,0,0,0,-5],
+  [164,163,7,0,0,0,0,0,-5],
+  [206,207,7,0,0,0,0,0,-5],
+  [208,209,7,0,0,0,0,0,-5],
+  [209,210,7,0,0,0,0,7,-5],
+  [210,211,7,0,0,0,0,0,-5],
+  [211,212,7,0,0,0,0,0,-5],
+  [212,213,7,0,0,0,0,0,-5],
+  [213,214,7,0,0,0,0,0,-5],
+  [28,80,8,0,1,0,0,0,-5],
+  [78,83,8,0,0,0,0,0,-5],
+  [80,82,8,0,0,0,0,0,-5],
+  [82,78,8,0,0,0,0,0,-5],
+  [83,99,8,0,0,0,0,7,-5],
+  [97,100,8,0,0,0,0,0,-5],
+  [99,97,8,0,0,0,0,10,-5],
+  [271,100,8,0,0,0,0,7,-5],
+  [271,272,8,0,0,0,0,0,-5],
+  [272,273,8,0,0,0,0,0,-5],
+  [273,274,8,0,0,0,0,0,-5],
+  [274,275,8,0,0,0,0,0,-5],
+  [31,32,9,0,0,0,0,0,-5],
+  [32,33,9,0,0,0,0,0,-5],
+  [33,263,9,0,0,0,0,10,-5],
+  [34,35,9,0,0,0,0,0,-5],
+  [35,36,9,0,0,0,0,0,-5],
+  [36,37,9,0,0,0,0,0,-5],
+  [37,38,9,0,0,0,0,0,-5],
+  [38,39,9,0,0,0,0,0,-5],
+  [39,57,9,0,0,0,0,10,-5],
+  [56,58,9,0,0,0,0,0,-5],
+  [56,57,9,1,1,0,0,20,-5],
+  [58,59,9,0,0,0,0,0,-5],
+  [59,60,9,0,0,0,0,0,-5],
+  [60,61,9,0,0,0,0,0,-5],
+  [61,62,9,0,0,0,0,0,-5],
+  [62,63,9,0,0,0,0,0,-5],
+  [63,64,9,0,0,0,0,0,-5],
+  [64,116,9,0,0,0,0,0,-5],
+  [70,31,9,0,0,0,0,7.5,-5],
+  [70,236,9,0,0,0,0,7,-5],
+  [71,73,9,0,0,0,0,0,-5],
+  [71,236,9,0,0,0,0,7,-5],
+  [72,74,9,0,0,0,0,0,-5],
+  [73,72,9,0,0,0,0,0,-5],
+  [74,75,9,0,0,0,0,7,-5],
+  [76,75,9,0,0,0,0,7,-5],
+  [76,96,9,0,0,0,0,0,-5],
+  [96,97,9,0,0,0,0,0,-5],
+  [97,98,9,0,0,0,0,0,-5],
+  [98,188,9,0,0,0,0,0,-5],
+  [112,198,9,0,0,0,0,7,-5],
+  [116,117,9,0,0,0,0,0,-5],
+  [117,112,9,0,0,0,0,0,-5],
+  [188,189,9,0,0,0,0,0,-5],
+  [190,189,9,1,0,0,0,20,-5],
+  [190,191,9,0,0,0,0,0,-5],
+  [191,202,9,0,0,0,0,0,-5],
+  [192,193,9,0,0,0,0,0,-5],
+  [192,202,9,0,0,0,0,0,-5],
+  [193,194,9,0,0,0,0,0,-5],
+  [194,195,9,0,0,0,0,0,-5],
+  [195,196,9,0,0,0,0,0,-5],
+  [196,197,9,0,0,0,0,0,-5],
+  [197,198,9,0,0,0,0,7,-5],
+  [263,34,9,0,0,0,0,10,-5],
+  [180,242,10,0,0,0,0,0,-5],
+  [241,180,10,0,0,0,0,0,-5],
+  [242,243,10,0,0,0,0,0,-5],
+  [33,40,12,0,0,0,0,0,-5],
+  [39,41,12,0,0,0,0,0,-5],
+  [39,131,12,0,0,0,0,0,-5],
+  [40,9,12,0,0,0,0,7,-5],
+  [41,42,12,0,0,0,0,0,-5],
+  [145,148,12,0,0,0,0,0,-5],
+  [147,146,12,1,0,0,0,30,-5],
+  [147,145,12,0,0,0,0,0,-5],
+  [148,149,12,0,0,0,0,0,-5],
+  [151,150,12,0,0,0,0,0,-5],
+  [151,33,12,0,0,0,0,0,-5],
+  [154,149,12,1,1,0,3,20,-5],
+  [98,101,13,0,0,0,0,0,-5],
+  [100,98,13,0,0,0,0,0,-5],
+  [100,281,13,0,0,0,0,0,-5],
+  [101,102,13,0,0,0,0,0,-5],
+  [103,104,13,0,0,0,0,0,-5],
+  [104,105,13,0,0,0,0,0,-5],
+  [105,106,13,0,0,0,0,0,-5],
+  [107,108,13,0,0,0,0,0,-5],
+  [108,109,13,0,0,0,0,0,-5],
+  [109,110,13,0,0,0,0,0,-5],
+  [110,111,13,0,0,0,0,0,-5],
+  [111,112,13,0,0,0,0,0,-5],
+  [112,119,13,0,0,0,0,7,-5],
+  [118,120,13,0,0,0,0,0,-5],
+  [118,119,13,0,0,0,0,7,-5],
+  [120,121,13,0,0,0,0,0,-5],
+  [121,122,13,0,0,0,0,0,-5],
+  [122,123,13,0,0,0,0,0,-5],
+  [123,124,13,0,0,0,0,0,-5],
+  [124,125,13,0,0,0,0,0,-5],
+  [126,125,13,0,0,0,0,0,-5],
+  [128,129,13,0,0,0,0,0,-5],
+  [130,129,13,0,0,0,0,7,-5],
+  [130,307,13,0,0,0,0,0,-5],
+  [281,282,13,0,0,0,0,0,-5],
+  [282,283,13,0,0,0,0,0,-5],
+  [283,284,13,0,0,0,0,0,-5],
+  [284,285,13,0,0,0,0,0,-5],
+  [307,308,13,0,0,0,0,0,-5],
+  [308,309,13,0,0,0,0,0,-5],
+  [130,296,14,0,0,0,0,0,-5],
+  [131,130,14,0,0,0,0,0,-5],
+  [131,132,14,0,0,0,0,0,-5],
+  [132,133,14,0,0,0,0,0,-5],
+  [133,134,14,0,0,0,0,0,-5],
+  [134,135,14,0,0,0,0,0,-5],
+  [135,136,14,0,0,0,0,0,-5],
+  [137,261,14,0,0,0,0,10,-5],
+  [261,136,14,0,0,0,0,10,-5],
+  [296,297,14,1,0,0,0,20,-5],
+  [297,298,14,0,0,0,0,0,-5],
+  [298,299,14,0,0,0,0,0,-5],
+  [299,300,14,0,0,0,0,0,-5],
+  [300,301,14,0,0,0,0,0,-5],
+  [301,302,14,0,0,0,0,0,-5],
+  [303,302,14,1,0,0,0,20,-5],
+  [303,304,14,0,0,0,0,0,-5],
+  [304,305,14,0,0,0,0,0,-5],
+  [305,306,14,0,0,0,0,0,-5],
+  [28,250,15,1,0,-3,0,20,-5],
+  [28,258,15,1,0,-3,0,20,-5],
+  [70,251,15,0,0,0,0,10,-5],
+  [84,85,15,0,0,0,0,0,-5],
+  [85,392,15,0,0,0,0,10,-5],
+  [86,269,15,0,0,0,0,0,-5],
+  [189,272,15,0,0,0,0,0,-5],
+  [247,253,15,0,0,0,0,0,-5],
+  [250,251,15,0,0,0,0,0,-5],
+  [252,247,15,0,0,0,0,0,-5],
+  [252,70,15,0,0,0,0,10,-5],
+  [253,254,15,0,0,0,0,0,-5],
+  [254,255,15,0,0,0,0,0,-5],
+  [255,257,15,0,0,0,0,7,-5],
+  [256,265,15,0,0,0,0,0,-5],
+  [256,257,15,1,0,0,0,20,-5],
+  [258,84,15,0,0,0,0,10,-5],
+  [265,266,15,0,0,0,0,0,-5],
+  [266,267,15,0,0,0,0,0,-5],
+  [267,268,15,0,0,0,0,0,-5],
+  [270,189,15,0,0,0,0,0,-5],
+  [272,278,15,0,0,0,0,0,-5],
+  [278,279,15,0,0,0,0,0,-5],
+  [279,280,15,0,0,0,0,0,-5],
+  [280,405,15,0,0,0,0,10,-5],
+  [392,86,15,0,0,0,0,10,-5],
+  [405,406,15,0,0,0,0,10,-5],
+  [57,407,16,0,0,0,0,10,-5],
+  [112,228,16,0,0,0,0,0,-5],
+  [227,232,16,0,0,0,0,0,-5],
+  [228,229,16,0,0,0,0,0,-5],
+  [229,230,16,0,0,0,0,0,-5],
+  [230,231,16,0,0,0,0,0,-5],
+  [231,227,16,0,0,0,0,0,-5],
+  [408,409,16,0,0,0,0,10,-5],
+  [410,411,16,0,0,0,0,10,-5],
+  [411,412,16,0,0,0,0,10,-5],
+  [412,413,16,0,0,0,0,10,-5],
+  [413,414,16,0,0,0,0,10,-5],
+  [10,23,18,0,0,0,0,7,-5],
+  [34,67,18,0,0,0,0,0,-5],
+  [67,10,18,0,0,0,0,0,-5],
+  [68,23,18,0,0,0,0,7,-5],
+  [68,69,18,0,0,0,0,0,-5],
+  [69,105,18,0,0,0,0,0,-5],
+  [105,397,18,0,0,0,0,7,-5],
+  [200,199,18,0,0,0,0,7,-5],
+  [202,199,18,0,0,3,0,7,-5],
+  [202,397,18,0,0,3,0,7,-5],
+  [152,155,19,1,0,0,-3,20,-5],
+  [152,260,19,0,0,0,0,7,-5],
+  [154,153,19,0,0,-3,0,7,-5],
+  [155,154,19,0,1,-3,-3,7.5,-5],
+  [164,153,19,0,0,0,0,0,-5],
+  [164,165,19,0,0,0,0,0,-5],
+  [165,166,19,0,0,0,0,0,-5],
+  [166,167,19,0,0,0,0,0,-5],
+  [167,168,19,0,0,0,0,0,-5],
+  [169,168,19,1,0,0,0,20,-5],
+  [170,169,19,0,0,0,0,0,-5],
+  [170,171,19,0,0,0,0,0,-5],
+  [171,172,19,0,0,0,0,7,-5],
+  [173,172,19,0,0,0,0,7,-5],
+  [259,261,19,0,0,0,0,0,-5],
+  [259,260,19,0,0,0,0,7,-5],
+  [261,262,19,0,0,0,0,0,-5],
+  [262,263,19,0,0,0,0,0,-5],
+  [263,264,19,0,0,0,0,0,-5],
+  [196,216,20,0,0,0,0,7,-5],
+  [216,217,20,0,0,0,0,0,-5],
+  [217,218,20,0,0,0,0,0,-5],
+  [218,219,20,0,0,0,0,0,-5],
+  [219,220,20,0,0,0,0,0,-5],
+  [220,221,20,0,0,0,0,0,-5],
+  [221,222,20,0,0,0,0,0,-5],
+  [222,223,20,0,0,0,0,0,-5],
+  [224,223,20,0,0,0,0,7,-5],
+  [224,225,20,0,0,0,0,0,-5],
+  [225,226,20,0,0,0,0,0,-5],
+  [226,227,20,0,0,0,0,0,-5],
+  [227,233,20,0,0,0,0,0,-5],
+  [190,276,21,0,0,0,0,0,-5],
+  [270,190,21,0,0,0,0,0,-5],
+  [275,354,21,0,0,0,0,0,-5],
+  [276,277,21,0,0,0,0,0,-5],
+  [277,275,21,0,0,0,0,0,-5],
+  [354,355,21,0,0,0,0,0,-5],
+  [355,357,21,0,0,0,0,0,-5],
+  [356,358,21,0,0,0,0,0,-5],
+  [357,356,21,0,0,0,0,0,-5],
+  [358,359,21,0,0,0,0,0,-5],
+  [359,360,21,0,0,0,0,0,-5],
+  [361,360,21,0,0,0,0,7,-5],
+  [362,361,21,0,0,0,0,0,-5],
+  [363,362,21,0,0,0,0,0,-5],
+  [364,363,21,0,0,0,0,0,-5],
+  [364,365,21,0,0,0,0,0,-5],
+  [365,366,21,0,0,0,0,0,-5],
+  [366,367,21,0,0,0,0,0,-5],
+  [367,368,21,0,0,0,0,0,-5],
+  [368,369,21,0,0,0,0,0,-5],
+  [369,370,21,0,0,0,0,0,-5],
+  [370,371,21,0,0,0,0,7,-5],
+  [371,372,21,0,0,0,0,0,-5],
+  [179,387,22,0,0,0,0,0,-5],
+  [180,179,22,0,0,3,0,7.5,-5],
+  [181,180,22,0,0,3,3,7.5,-5],
+  [387,388,22,1,0,0,0,20,-5],
+  [388,389,22,0,0,0,0,0,-5],
+  [390,389,22,1,0,0,0,20,-5],
+  [391,390,22,0,0,0,0,0,-5],
+  [51,14,23,0,0,0,0,0,-5],
+  [394,235,23,1,0,0,0,40,-5],
+  [394,234,23,1,0,0,0,35,-5],
+  [402,403,23,0,1,0,0,10,-5],
+  [56,395,23,2,45,60,0,0,40,-5],
+  [202,201,24,0,0,-3,0,7,-5],
+  [286,201,24,0,0,0,0,7,-5],
+  [237,396,25,1,0,0,0,20,-5],
+  [238,393,25,1,0,0,0,20,-5],
+  [238,237,25,0,0,0,0,10,-5],
+  [239,393,25,1,0,0,0,20,-5],
+  [240,239,25,0,0,0,0,10,-5],
+  [396,236,25,0,0,0,0,7,-5],
+  [223,373,26,0,0,0,0,10,-5],
+  [223,377,26,0,1,0,0,7,-5],
+  [374,373,26,0,0,0,0,10,-5],
+  [375,374,26,0,0,0,0,10,-5],
+  [376,375,26,0,0,0,0,10,-5],
+  [378,377,26,0,0,0,0,10,-5],
+  [379,378,26,0,0,0,0,10,-5],
+  [379,380,26,0,0,0,0,10,-5],
+  [380,381,26,0,0,0,0,10,-5],
+  [381,382,26,0,0,0,0,10,-5],
+  [382,383,26,0,0,0,0,10,-5],
+  [383,384,26,0,0,0,0,10,-5],
+  [385,384,26,0,0,0,0,10,-5],
+  [386,385,26,0,0,0,0,10,-5],
+  [6,2,0,0,0,0,0,0,-4],
+  [27,28,3,1,0,0,0,20,-4],
+  [88,89,6,0,0,0,0,0,-4],
+  [43,44,7,0,0,0,0,0,-4],
+  [44,11,7,0,0,0,0,0,-4],
+  [131,146,12,1,1,0,0,20,-4],
+  [150,155,12,0,1,0,3,7.5,-4],
+  [102,103,13,0,0,0,0,0,-4],
+  [407,408,16,0,0,0,0,10,-4],
+  [400,401,23,0,0,0,0,10,-4],
+  [403,404,23,0,0,0,0,10,-4],
+  [155,154,12,0,0,3,3,7.5,-3],
+  [126,128,13,0,0,0,0,7,-1],
+  [187,186,0,0,0,0,0,10,0],
+  [186,185,0,0,0,0,0,10,0],
+  [185,184,0,0,0,0,0,10,0],
+  [187,181,0,0,0,0,0,10,0],
+  [15,409,2,0,0,0,0,10,0],
+  [60,123,2,0,0,0,0,10,0],
+  [123,423,2,0,0,0,0,10,0],
+  [409,60,2,0,0,0,0,10,0],
+  [422,427,2,1,0,3,0,20,0],
+  [423,424,2,0,0,0,0,7,0],
+  [425,424,2,0,0,0,0,7,0],
+  [425,426,2,0,0,0,0,10,0],
+  [426,427,2,0,0,0,0,10,0],
+  [353,436,5,1,0,0,0,20,0],
+  [207,194,7,0,0,0,0,10,0],
+  [208,194,7,0,0,0,0,10,0],
+  [30,40,11,0,0,0,0,10,0],
+  [40,264,11,0,0,0,0,10,0],
+  [41,407,11,0,0,0,0,10,0],
+  [43,418,11,0,0,0,0,10,0],
+  [49,41,11,0,0,0,0,10,0],
+  [56,419,11,0,0,0,0,10,0],
+  [67,417,11,0,0,0,0,10,0],
+  [73,416,11,1,0,0,0,20,0],
+  [73,251,11,0,0,0,0,10,0],
+  [127,420,11,0,0,0,0,10,0],
+  [251,30,11,0,0,0,0,10,0],
+  [264,67,11,0,0,0,0,10,0],
+  [407,56,11,0,0,0,0,10,0],
+  [415,416,11,0,0,0,0,10,0],
+  [417,43,11,0,0,0,0,10,0],
+  [418,49,11,0,0,0,0,10,0],
+  [419,127,11,0,0,0,0,10,0],
+  [420,421,11,0,0,0,0,10,0],
+  [422,421,11,0,0,-3,0,10,0],
+  [269,102,15,0,0,0,0,10,0],
+  [270,102,15,1,0,0,0,20,0],
+  [409,65,16,0,0,0,0,10,0],
+  [65,66,16,0,0,0,0,10,0],
+  [410,131,16,0,0,0,0,7,0],
+  [57,131,16,0,0,0,0,7,0],
+  [254,428,17,0,0,0,0,10,0],
+  [428,429,17,0,0,0,0,10,0],
+  [429,430,17,0,0,0,0,7,0],
+  [430,431,17,0,1,0,0,7,0],
+  [431,432,17,0,0,0,0,10,0],
+  [432,161,17,0,0,0,0,10,0],
+  [161,433,17,0,0,0,0,10,0],
+  [433,160,17,0,0,0,0,10,0],
+  [160,434,17,0,0,0,0,10,0],
+  [434,412,17,0,0,0,0,10,0],
+  [395,234,23,2,60,0,0,0,40,0],
+  [395,437,23,2,65,71,0,0,40,0],
+  [437,235,23,2,69,0,0,0,50,0],
+  [106,107,13,0,0,0,0,0,4]
+  ]
+};
+/*__NET_DATA_END__*/
+
+/* 视窗（beijing.json 坐标）：覆盖 25 个 Bingo 站点及其周边线网 */
+const MAP_VIEW = { x:-365, y:-475, w:725, h:665 };
+
+/* 绘制尺寸（与视窗同一坐标单位） */
+const MAP_STYLE = {
+  lineW: 5.2,                                   // 线路粗细
+  stnR: 3.5, stnW: 1.6,                         // 普通站：白圆 + 细黑圈
+  hubR: 7.15, hubW: 2.0,                        // 换乘站：白圆 + 粗黑圈（外径≈8.15）
+};
+
+/* 站名别名：beijing.json 中没有「三里屯」站，借用服务三里屯片区的工人体育场站（3/17 号线） */
+const MAP_ALIAS = { '三里屯': '工人体育场' };
+
+/* 站名 → [x, y]，以及 站名 → 标注方位码（如 'rb' = 右侧下方） */
+const MAP_POS = {};
+const MAP_LABEL = {};
+(function(){
+  for (const n of MAP_NET.nodes){
+    if (n[2] === 2 || !n[3]) continue;
+    MAP_POS[n[3]] = [n[0], n[1]];
+    MAP_LABEL[n[3]] = n[4];
+  }
+  for (const k in MAP_ALIAS){
+    if (MAP_POS[MAP_ALIAS[k]] && !MAP_POS[k]){
+      MAP_POS[k] = MAP_POS[MAP_ALIAS[k]].slice();
+      MAP_LABEL[k] = MAP_LABEL[MAP_ALIAS[k]];
+    }
+  }
+})();
+
+/* 折线路径：pts=[[x,y]...]，r=拐角圆角半径（0=直角） */
+function mapPathD(pts, r){
+  const n = pts.length;
+  let d = 'M' + pts[0][0].toFixed(2) + ' ' + pts[0][1].toFixed(2);
+  if (n === 2 || !r){
+    for (let i = 1; i < n; i++) d += 'L' + pts[i][0].toFixed(2) + ' ' + pts[i][1].toFixed(2);
+    return d;
+  }
+  for (let i = 1; i < n - 1; i++){
+    const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+    let ux = a[0] - p[0], uy = a[1] - p[1], la = Math.hypot(ux, uy);
+    let vx = b[0] - p[0], vy = b[1] - p[1], lb = Math.hypot(vx, vy);
+    if (!la || !lb){ d += 'L' + p[0].toFixed(2) + ' ' + p[1].toFixed(2); continue; }
+    ux /= la; uy /= la; vx /= lb; vy /= lb;
+    const cosA = Math.max(-1, Math.min(1, ux * vx + uy * vy));
+    const alpha = Math.acos(cosA);               // 转角内侧夹角
+    if (alpha < 0.02 || alpha > Math.PI - 0.02){ d += 'L' + p[0].toFixed(2) + ' ' + p[1].toFixed(2); continue; }
+    let t = r / Math.tan(alpha / 2);
+    t = Math.min(t, 0.45 * la, 0.45 * lb);
+    d += 'L' + (p[0] + ux * t).toFixed(2) + ' ' + (p[1] + uy * t).toFixed(2);
+    d += 'Q' + p[0].toFixed(2) + ' ' + p[1].toFixed(2) + ' ' + (p[0] + vx * t).toFixed(2) + ' ' + (p[1] + vy * t).toFixed(2);
+  }
+  const e = pts[n - 1];
+  d += 'L' + e[0].toFixed(2) + ' ' + e[1].toFixed(2);
+  return d;
+}
+
+/* 单条边 → 折线点（diagonal / perpendicular / ray-guided，含端点偏移） */
+function mapEdgePts(e){
+  const S = MAP_NET.nodes[e[0]], T = MAP_NET.nodes[e[1]];
+  const sx = S[0], sy = S[1], tx = T[0], ty = T[1];
+  const type = e[3];
+  let pts, rcf = 0, offF = 0, offT = 0;
+  if (type === 0){                                // diagonal：先沿轴走一段，再 45° 斜线（或反之）
+    const sf = e[4]; offF = e[5] || 0; offT = e[6] || 0; rcf = e[7] || 0;
+    const dx = tx - sx, dy = ty - sy, adx = Math.abs(dx), ady = Math.abs(dy);
+    if (!dx || !dy || adx === ady) pts = [[sx, sy], [tx, ty]];
+    else if (adx > ady){
+      const k = (adx - ady) * Math.sign(dx);
+      pts = sf === 0 ? [[sx, sy], [sx + k, sy], [tx, ty]] : [[sx, sy], [tx - k, ty], [tx, ty]];
+    } else {
+      const k = (ady - adx) * Math.sign(dy);
+      pts = sf === 0 ? [[sx, sy], [sx, sy + k], [tx, ty]] : [[sx, sy], [tx, ty - k], [tx, ty]];
+    }
+  } else if (type === 1){                         // perpendicular：90° 直角转弯
+    const sf = e[4]; offF = e[5] || 0; offT = e[6] || 0; rcf = e[7] || 0;
+    if (sx === tx || sy === ty) pts = [[sx, sy], [tx, ty]];
+    else if (sf === 0) pts = [[sx, sy], [tx, sy], [tx, ty]];
+    else pts = [[sx, sy], [sx, ty], [tx, ty]];
+  } else {                                        // ray-guided：按出/入方位角求交点
+    const a1 = (e[4] || 0) * Math.PI / 180, a2 = (e[5] || 0) * Math.PI / 180;
+    offF = e[6] || 0; offT = e[7] || 0; rcf = e[8] || 0;
+    const d1x = Math.sin(a1), d1y = -Math.cos(a1), d2x = Math.sin(a2), d2y = -Math.cos(a2);
+    const den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < 1e-6) pts = [[sx, sy], [tx, ty]];
+    else {
+      const u = ((tx - sx) * d2y - (ty - sy) * d2x) / den;
+      pts = u > 0 ? [[sx, sy], [sx + d1x * u, sy + d1y * u], [tx, ty]] : [[sx, sy], [tx, ty]];
+    }
+  }
+  // 端点沿垂直于首/末段方向偏移（平行线并排）
+  if (offF || offT){
+    const n = pts.length;
+    let ax = pts[1][0] - pts[0][0], ay = pts[1][1] - pts[0][1], L = Math.hypot(ax, ay) || 1;
+    if (offF){ pts[0] = [pts[0][0] - ay / L * offF, pts[0][1] + ax / L * offF]; }
+    ax = pts[n - 1][0] - pts[n - 2][0]; ay = pts[n - 1][1] - pts[n - 2][1]; L = Math.hypot(ax, ay) || 1;
+    if (offT){ pts[n - 1] = [pts[n - 1][0] - ay / L * offT, pts[n - 1][1] + ax / L * offT]; }
+  }
+  return { pts: pts, r: rcf };
+}
+
+/* 构建静态部分（线路 / 站点 / 图例），只需在 init 时调用一次 */
+function buildMetroMap(){
+  const st = MAP_STYLE;
+  const V = MAP_VIEW;
+  let s = '<svg id="metroSvg" viewBox="' + V.x + ' ' + V.y + ' ' + V.w + ' ' + V.h + '" xmlns="http://www.w3.org/2000/svg">';
+  s += '<rect x="' + V.x + '" y="' + V.y + '" width="' + V.w + '" height="' + V.h + '" fill="var(--card)"/>';
+
+  // 线路：数据已按 (zIndex, 线路) 排好序，连续同组并入同一条 path（保证交叉处上下层次）
+  const edges = MAP_NET.edges;
+  let curKey = null, buf = '', curLi = 0;
+  const flush = () => {
+    if (!buf) return;
+    s += '<path class="ms-line" stroke="' + MAP_NET.lines[curLi][1] + '" stroke-width="' + st.lineW + '" d="' + buf + '"/>';
+    buf = '';
+  };
+  for (const e of edges){
+    const key = e[2] + '|' + e[e.length - 1];      // 线路 + zIndex 层
+    if (key !== curKey){ flush(); curKey = key; curLi = e[2]; }
+    const g = mapEdgePts(e);
+    buf += mapPathD(g.pts, g.r);
+  }
+  flush();
+
+  // 站点（换乘站在最上层；虚拟节点只是折点，不画）
+  let cBasic = '', cHub = '';
+  for (const n of MAP_NET.nodes){
+    const x = n[0], y = n[1], kind = n[2];
+    if (x < V.x - 12 || x > V.x + V.w + 12 || y < V.y - 12 || y > V.y + V.h + 12) continue;
+    if (kind === 0){
+      cBasic += '<circle cx="' + x + '" cy="' + y + '" r="' + st.stnR + '"/>';
+    } else if (kind === 1){
+      cHub += '<circle cx="' + x + '" cy="' + y + '" r="' + st.hubR + '"/>';
+    }
+  }
+  s += '<g class="ms-stn-basic" fill="#fff" stroke="#1d1d1f" stroke-width="' + st.stnW + '">' + cBasic + '</g>';
+  s += '<g class="ms-stn-hub" fill="#fff" stroke="#1d1d1f" stroke-width="' + st.hubW + '">' + cHub + '</g>';
+  s += '<g id="markerLayer"></g>';
+  s += '</svg>';
+
+  // 图例：只列 25 个 Bingo 站点涉及的线路（按数据顺序）
+  const cfg = store.config;
+  const bingoNode = new Set();
+  cfg.stations.forEach(name => {
+    const p = MAP_POS[name];
+    if (!p) return;
+    for (let i = 0; i < MAP_NET.nodes.length; i++){
+      const n = MAP_NET.nodes[i];
+      if (n[2] !== 2 && n[0] === p[0] && n[1] === p[1]) bingoNode.add(i);
+    }
+  });
+  const lineUsed = new Set();
+  for (const e of edges){
+    if (bingoNode.has(e[0]) || bingoNode.has(e[1])) lineUsed.add(e[2]);
+  }
+  const legend = '<div class="mapLegend">'
+    + MAP_NET.lines.map((l, i) => lineUsed.has(i) ? '<span><i style="background:' + l[1] + '"></i>' + esc(l[0]) + '</span>' : '').join('')
+    + '</div>';
+  qs('#mapWrap').innerHTML = '<div class="mapHead"><span>北京地铁 · 线网示意图</span>'
+    + '<span class="mapCtrls">'
+    + '<button type="button" id="mapZoomOut" title="缩小">－</button>'
+    + '<button type="button" id="mapZoomIn" title="放大">＋</button>'
+    + '<button type="button" id="mapZoomReset" title="复位">⟲</button>'
+    + '</span></div>' + s + '<div class="mapTip" id="mapTip"></div>' + legend
+    + '<div class="mapNote">拖动平移（放大后）· 滚轮/双指缩放 · 双击放大 · 圆圈颜色=归属 · 呼吸外圈=保护期 · 点击站点可登记占领 · 站名不在线网内的格子在地图上无标记</div>';
+  bindMapZoom();
+}
+
+/* 每秒/每次事件变化更新 Bingo 站点标记层 */
+function renderMetroMap(st, j, now){
+  const layer = document.getElementById('markerLayer');
+  if (!layer) return;
+  const cfg = store.config;
+  const { chance, threat } = computeHighlights(st, j);
+  layer.innerHTML = cfg.stations.map((name, cellId) => {
+    const p = MAP_POS[name];
+    if (!p) return '';
+    const c = st.cells[cellId];
+    const team = c.owner != null ? teamOf(c.owner) : null;
+    const x = p[0], y = p[1];
+    let g = '<g class="ms-mark" data-cell="' + cellId + '">';
+    g += '<circle cx="' + x + '" cy="' + y + '" r="11" fill="transparent"/>';   // 扩大点击热区
+    if (chance.has(cellId)) g += '<circle class="ms-hl" cx="' + x + '" cy="' + y + '" r="12" stroke="var(--good)"/>';
+    if (threat.has(cellId)) g += '<circle class="ms-hl" cx="' + x + '" cy="' + y + '" r="12" stroke="var(--bad)"/>';
+    if (team && !c.permanent && now < c.since + cfg.protectMin * 60000){
+      g += '<circle class="ms-protect" cx="' + x + '" cy="' + y + '" r="9.6" fill="none" stroke="' + team.color + '" stroke-width="2"/>';
+    }
+    g += '<circle cx="' + x + '" cy="' + y + '" r="5.8" fill="' + (team ? team.color : 'var(--card)')
+      + '" stroke="' + (team ? team.color : 'var(--sub)') + '" stroke-width="' + (c.permanent ? 3.4 : 2.2) + '"/>';
+    if (c.permanent){
+      g += '<text x="' + x + '" y="' + (y + 2.4) + '" font-size="6.4" font-weight="700" fill="#fff" text-anchor="middle">锁</text>';
+    }
+    // 站名标注：沿用数据里的方位（l/m/r + t/m/b）
+    const code = MAP_LABEL[name] || 'mb';
+    const ax = code[0], ay = code[1];
+    const anchor = ax === 'l' ? 'end' : ax === 'r' ? 'start' : 'middle';
+    const lx = x + (ax === 'l' ? -9.5 : ax === 'r' ? 9.5 : 0);
+    const ly = y + (ay === 't' ? -10 : ay === 'b' ? 16.5 : 3.4);
+    g += '<text class="ms-label" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="' + anchor + '">' + esc(name) + '</text>';
+    g += '</g>';
+    return g;
+  }).join('');
+}
+
+/* ================= 线网图缩放 / 平移 =================
+ * 通过改写 SVG viewBox 实现（DOM 结构不变，每秒重建的标记层不受影响）：
+ * - 单指/鼠标拖动平移（放大后），双指捏合缩放，滚轮缩放，双击放大（已放大较多时双击复位），右上角按钮 ＋/－/⟲
+ * - 缩放范围 1×（整图）～ 8×，视图始终限制在初始视窗内，不会拖丢
+ * - 拖动/捏合后吞掉紧随的 click，避免误触打开登记面板
+ */
+const MAP_ZOOM_MAX = 8;
+let mapZoom = null;            // { k, x, y }；null = 复位状态（与 MAP_VIEW 相同）
+let mapSuppressClickUntil = 0;
+
+function mapZoomCur(){
+  return mapZoom || { k: 1, x: MAP_VIEW.x, y: MAP_VIEW.y };
+}
+function mapZoomClamp(k, x, y){
+  k = Math.max(1, Math.min(MAP_ZOOM_MAX, k));
+  const V = MAP_VIEW, w = V.w / k, h = V.h / k;
+  x = Math.max(V.x, Math.min(V.x + V.w - w, x));
+  y = Math.max(V.y, Math.min(V.y + V.h - h, y));
+  return { k: k, x: x, y: y };
+}
+function mapZoomApply(){
+  const svg = document.getElementById('metroSvg');
+  if (!svg) return;
+  const V = MAP_VIEW, z = mapZoomCur();
+  if (z.k <= 1.0001){
+    svg.setAttribute('viewBox', V.x + ' ' + V.y + ' ' + V.w + ' ' + V.h);
+  } else {
+    svg.setAttribute('viewBox', z.x.toFixed(3) + ' ' + z.y.toFixed(3) + ' ' + (V.w / z.k).toFixed(3) + ' ' + (V.h / z.k).toFixed(3));
+  }
+  const zo = document.getElementById('mapZoomOut'), rs = document.getElementById('mapZoomReset');
+  if (zo) zo.disabled = z.k <= 1.0001;
+  if (rs) rs.disabled = z.k <= 1.0001;
+}
+/* 以 SVG 用户坐标 (cx,cy) 为不动点缩放 factor 倍 */
+function mapZoomAt(cx, cy, factor){
+  const V = MAP_VIEW, z = mapZoomCur();
+  const k2 = Math.max(1, Math.min(MAP_ZOOM_MAX, z.k * factor));
+  if (Math.abs(k2 - z.k) < 1e-6) return;
+  const w0 = V.w / z.k, h0 = V.h / z.k, w2 = V.w / k2, h2 = V.h / k2;
+  const rx = (cx - z.x) / w0, ry = (cy - z.y) / h0;
+  mapZoom = mapZoomClamp(k2, cx - rx * w2, cy - ry * h2);
+  if (mapZoom.k <= 1.0001) mapZoom = null;
+  mapZoomApply();
+}
+function mapZoomCenter(factor){
+  const z = mapZoomCur(), V = MAP_VIEW;
+  mapZoomAt(z.x + V.w / z.k / 2, z.y + V.h / z.k / 2, factor);
+}
+function mapZoomReset(){
+  mapZoom = null;
+  mapZoomApply();
+}
+/* 客户端坐标 → 当前 SVG 用户坐标（即地图坐标） */
+function mapClientToSvg(clientX, clientY){
+  const svg = document.getElementById('metroSvg');
+  if (!svg) return { x: 0, y: 0 };
+  const m = svg.getScreenCTM ? svg.getScreenCTM() : null;
+  if (m){
+    const p = svg.createSVGPoint(); p.x = clientX; p.y = clientY;
+    const q = p.matrixTransform(m.inverse());
+    return { x: q.x, y: q.y };
+  }
+  const r = svg.getBoundingClientRect(), V = MAP_VIEW, z = mapZoomCur();
+  return {
+    x: z.x + (clientX - r.left) / (r.width || 1) * V.w / z.k,
+    y: z.y + (clientY - r.top) / (r.height || 1) * V.h / z.k,
+  };
+}
+/* 1× 整图已完整显示时，拖动会提示先放大 */
+let mapTipTimer = 0;
+function mapTipShow(){
+  const el = document.getElementById('mapTip');
+  if (!el) return;
+  el.textContent = '整图已完整显示 · 先放大（＋ / 滚轮 / 双指）再拖动平移';
+  el.classList.add('show');
+  clearTimeout(mapTipTimer);
+  mapTipTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+function bindMapZoom(){
+  const svg = document.getElementById('metroSvg');
+  if (!svg) return;
+  /* 不用 Pointer Events：iOS Safari / 部分微信 WebView 对 SVG 上的 touch-action 支持不可靠，
+   * 这里直接监听 mouse + touch 事件（各浏览器都稳） */
+  const pts = new Map();               // 触点 id → {x,y}（客户端坐标）；鼠标用 'mouse'
+  let dragging = false, downPos = null;
+  let pinch = null;                    // { d0, k0, mx, my }：起始两指距离、起始缩放、起始中点对应的地图坐标
+  const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const vals = () => Array.from(pts.values());
+
+  function start(id, x, y){
+    pts.set(id, { x: x, y: y });
+    if (pts.size === 1){
+      dragging = false;
+      downPos = { x: x, y: y };
+      pinch = null;
+    } else if (pts.size === 2){
+      dragging = true;
+      const ab = vals();
+      const mid = mapClientToSvg((ab[0].x + ab[1].x) / 2, (ab[0].y + ab[1].y) / 2);
+      pinch = { d0: dist2(ab[0], ab[1]) || 1, k0: mapZoomCur().k, mx: mid.x, my: mid.y };
+    }
+  }
+  function move(id, x, y){
+    const p = pts.get(id);
+    if (!p) return false;
+    const px = p.x, py = p.y;
+    p.x = x; p.y = y;
+    if (pts.size === 1){
+      if (!dragging && downPos && Math.hypot(x - downPos.x, y - downPos.y) > 5) dragging = true;
+      if (!dragging) return false;
+      const z = mapZoomCur();
+      if (z.k <= 1.0001){ mapTipShow(); return true; }   // 1× 整图可见，没有可平移的空间
+      const r = svg.getBoundingClientRect(), V = MAP_VIEW;
+      const dx = (x - px) * (V.w / z.k) / (r.width || 1);
+      const dy = (y - py) * (V.h / z.k) / (r.height || 1);
+      mapZoom = mapZoomClamp(z.k, z.x - dx, z.y - dy);
+      mapZoomApply();
+      return true;
+    } else if (pts.size === 2 && pinch){
+      const ab = vals();
+      const k = Math.max(1, Math.min(MAP_ZOOM_MAX, pinch.k0 * dist2(ab[0], ab[1]) / pinch.d0));
+      const r = svg.getBoundingClientRect(), V = MAP_VIEW;
+      const fx = ((ab[0].x + ab[1].x) / 2 - r.left) / (r.width || 1);
+      const fy = ((ab[0].y + ab[1].y) / 2 - r.top) / (r.height || 1);
+      const w = V.w / k, h = V.h / k;
+      mapZoom = mapZoomClamp(k, pinch.mx - fx * w, pinch.my - fy * h);
+      if (mapZoom.k <= 1.0001) mapZoom = null;
+      mapZoomApply();
+      return true;
+    }
+    return false;
+  }
+  function end(id){
+    if (!pts.has(id)) return;
+    pts.delete(id);
+    if (pts.size === 1){
+      // 双指松开一指 → 剩下的手指继续平移，并抑制本次手势的 click
+      const a = vals()[0];
+      downPos = { x: a.x, y: a.y };
+      dragging = true;
+      pinch = null;
+    } else if (pts.size === 0){
+      if (dragging) mapSuppressClickUntil = Date.now() + 150;
+      dragging = false; downPos = null; pinch = null;
+    }
+  }
+
+  // ---- 鼠标：按下后在 window 上跟踪，拖出地图区域也能继续 ----
+  svg.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();                    // 防止选中文字/拖拽残影（不影响随后的 click）
+    start('mouse', e.clientX, e.clientY);
+    const onMove = ev => {
+      if (move('mouse', ev.clientX, ev.clientY)) ev.preventDefault();
+    };
+    const onUp = () => {
+      end('mouse');
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+
+  // ---- 触摸：touchmove 里 preventDefault 阻止页面滚动（touchstart 不拦截，单击站点才能照常产生 click）----
+  svg.addEventListener('touchstart', e => {
+    for (const t of e.changedTouches) start('t' + t.identifier, t.clientX, t.clientY);
+  }, { passive: true });
+  svg.addEventListener('touchmove', e => {
+    if (e.cancelable) e.preventDefault();
+    for (const t of e.changedTouches) move('t' + t.identifier, t.clientX, t.clientY);
+  }, { passive: false });
+  const onTouchEnd = e => { for (const t of e.changedTouches) end('t' + t.identifier); };
+  svg.addEventListener('touchend', onTouchEnd);
+  svg.addEventListener('touchcancel', onTouchEnd);
+
+  // 拖动/捏合之后吞掉紧随其后的 click（否则会打开站点登记面板）
+  svg.addEventListener('click', e => {
+    if (Date.now() < mapSuppressClickUntil){
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+
+  // 滚轮缩放（以光标为不动点）
+  svg.addEventListener('wheel', e => {
+    e.preventDefault();
+    const p = mapClientToSvg(e.clientX, e.clientY);
+    mapZoomAt(p.x, p.y, e.deltaY < 0 ? 1.18 : 1 / 1.18);
+  }, { passive: false });
+
+  // 双击放大；已放大较多时双击复位（双击 Bingo 站标不缩放，交给登记面板）
+  svg.addEventListener('dblclick', e => {
+    if (e.target && e.target.closest && e.target.closest('.ms-mark')) return;
+    e.preventDefault();
+    if (mapZoomCur().k >= 3.5){ mapZoomReset(); return; }
+    const p = mapClientToSvg(e.clientX, e.clientY);
+    mapZoomAt(p.x, p.y, 1.8);
+  });
+
+  const btnIn = document.getElementById('mapZoomIn');
+  const btnOut = document.getElementById('mapZoomOut');
+  const btnReset = document.getElementById('mapZoomReset');
+  if (btnIn) btnIn.addEventListener('click', () => mapZoomCenter(1.5));
+  if (btnOut) btnOut.addEventListener('click', () => mapZoomCenter(1 / 1.5));
+  if (btnReset) btnReset.addEventListener('click', mapZoomReset);
+  mapZoomApply();
+}
+
+</script>
+
+<script>
+/* ================= Tab：战况详情 ================= */
+function buildStatusText(){
+  const st = runtime.st, j = runtime.j, now = Date.now();
+  const cfg = store.config;
+  const phaseName = { ready:'未开始', playing:'进行中', countdown:'结算倒计时', ended:'已结束' };
+  const L = ['🚇 北京地铁Bingo · ' + fmtDate(now)];
+  L.push('阶段：' + phaseName[j.phase] + '（已占 ' + st.capturedCount + '/' + cfg.endTriggerCells + '）');
+  for (const t of cfg.teams){
+    const owned = st.cells.reduce((n,c) => n + (c.owner === t.id ? 1 : 0), 0);
+    const perm  = st.cells.reduce((n,c) => n + (c.owner === t.id && c.permanent ? 1 : 0), 0);
+    const li = lineInfo(st.cells, t.id);
+    const cd = st.teamCd[t.id];
+    let s = t.name + '：占领' + owned + ' · 永久' + perm + ' · '
+      + (li.live === 0 ? '无可用线' : '距连线差' + li.need + '格');
+    if (cd && now < cd) s += ' · 锁定CD ' + fmtDur(cd - now);
+    if (t.spawn) s += ' · 出生点：' + t.spawn;
+    L.push(s);
+  }
+  if (j.phase === 'countdown'){
+    L.push('结算倒计时 ' + fmtDur(st.countdownEnd - now) + '（' + fmtTime(st.countdownEnd) + ' 截止）');
+  }
+  if (j.phase === 'ended') L.push('游戏结束：' + endReasonText(j));
+  return L.join('\n');
+}
+
+function renderStatusTab(){
+  const st = runtime.st;
+  let html = '<div class="card"><h3>战况文本</h3>'
+    + '<button class="btn primary" id="copyStatusBtn">复制战况（可直接粘到微信群）</button></div>';
+
+  html += '<div class="card"><h3>各队占用</h3>' + store.config.teams.map(t => {
+    const ids = st.cells.filter(c => c.owner === t.id).map(c => c.id);
+    const chips = ids.length
+      ? '<div class="chipTags">' + ids.map(id =>
+          '<span class="miniChip" style="background:' + t.color + '">'
+          + esc(store.config.stations[id]) + (st.cells[id].permanent ? '🔒' : '') + '</span>').join('') + '</div>'
+      : '<span class="muted">尚无占领</span>';
+    return '<div style="margin-bottom:8px"><b style="color:' + t.color + '">' + esc(t.name) + '</b>（' + ids.length + '格）' + chips + '</div>';
+  }).join('') + '</div>';
+
+  html += '<div class="card"><h3>12 条线</h3>' + LINES.map((line, li) =>
+    '<div class="lineRow"><span class="lname">' + lineName(li) + '</span>'
+    + line.map(id => {
+        const o = st.cells[id].owner;
+        const t = o != null ? teamOf(o) : null;
+        return '<span class="dot' + (st.cells[id].permanent ? ' perm' : '') + '"'
+          + (t ? ' style="background:' + t.color + ';border-color:' + t.color + '"' : '')
+          + '>' + (t ? esc(t.name.slice(0,1)) : '') + '</span>';
+      }).join('')
+    + '</div>').join('')
+    + '<div class="muted">圆圈=归属（队名首字），外圈加粗=永久锁定</div></div>';
+
+  qs('#tabBody').innerHTML = html;
+  qs('#copyStatusBtn').onclick = async () => {
+    const ok = await copyText(buildStatusText());
+    toast(ok ? '已复制，去群里粘贴吧' : '复制失败，请手动选择文本', true);
+  };
+}
+
+/* ================= Tab：操作记录 ================= */
+function renderRecordsTab(){
+  const live = liveEvents();
+  const tombCount = store.events.length - live.length;   // 墓碑数 = 已撤销条数
+  let html = '<div class="card"><h3>操作记录（' + live.length + ' 条'
+    + (tombCount ? '，已撤销 ' + tombCount + ' 条' : '') + '）</h3>';
+  if (!live.length){
+    html += '<div class="muted">暂无记录。点击棋盘上的格子即可登记占领。</div>';
+  } else {
+    const tail = live.reduce((m,e) => (e.seq > m.seq ? e : m), live[0]);
+    html += '<button class="btn danger" id="undoTailBtn">撤销最后一条（#' + tail.seq + '）</button><div style="height:8px"></div>';
+    html += [...live].sort((a,b) => b.seq - a.seq).map(e => {
+      const t = teamOf(e.team);
+      return '<div class="recItem"><span class="rseq">#' + e.seq + '</span>'
+        + '<span>' + (e.type === 'capture' ? '📸' : '🔒') + '</span>'
+        + '<span style="color:' + t.color + ';font-weight:600">' + esc(t.name) + '</span>'
+        + '<span>' + (e.type === 'capture' ? '占领' : '锁定') + esc(store.config.stations[e.cell]) + '</span>'
+        + '<span class="rtime">' + fmtTime(e.at) + '</span>'
+        + (e === tail ? '<button class="undoBtn" data-undo="1">撤销</button>' : '')
+        + '</div>';
+    }).join('');
+  }
+  html += '</div>';
+  qs('#tabBody').innerHTML = html;
+  const b = qs('#undoTailBtn');
+  if (b) b.onclick = () => undoTail();
+  qs('#tabBody').querySelectorAll('[data-undo]').forEach(x => x.onclick = () => undoTail());
+}
+
+/* ================= Tab：设置 ================= */
+
+/* 随机打乱 25 个站点在棋盘上的位置（Fisher–Yates） */
+function shuffleStations(){
+  const a = store.config.stations;
+  for (let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  saveCfg(); refresh(); renderSettingsTab();
+  toast('已随机打乱站点布局 🎲');
+}
+
+function renderSettingsTab(){
+  const cfg = store.config;
+  const numRow = (key, label) =>
+    '<div class="setRow"><label>' + label + '</label>'
+    + '<input type="number" min="1" data-param="' + key + '" value="' + cfg[key] + '"></div>';
+
+  let html = '<div class="card"><h3>规则参数</h3>'
+    + numRow('protectMin', '保护期（分钟，期内不能被抢）')
+    + numRow('lockCdMin', '锁定CD（分钟）')
+    + numRow('endTriggerCells', '触发结算的占领格数')
+    + numRow('endTimerMin', '结算倒计时（分钟）')
+    + numRow('voidLockMin', '争议站封锁（分钟，两队互抢作废后该站不可占领）')
+    + '<div class="setRow"><label>倒计时期间连线仍判胜</label>'
+    + '<input type="checkbox" id="cfgLineWin" ' + (cfg.lineWinsDuringCountdown ? 'checked' : '') + '></div>'
+    + '<div class="muted">修改立即生效并自动保存；校验一律以填入的操作时间为准。</div></div>';
+
+  html += '<div class="card"><h3>队伍</h3>' + cfg.teams.map(t =>
+    '<div class="setRow">'
+    + '<input type="color" data-tc="' + t.id + '" value="' + t.color + '">'
+    + '<input type="text" data-tn="' + t.id + '" value="' + esc(t.name) + '" placeholder="队名">'
+    + '<input type="text" data-ts="' + t.id + '" value="' + esc(t.spawn || '') + '" placeholder="出生点（备注）">'
+    + (cfg.teams.length > 2 ? '<button class="btn danger" data-tr="' + t.id + '">删</button>' : '')
+    + '</div>').join('')
+    + (cfg.teams.length < 4 ? '<button class="btn" id="addTeamBtn">＋ 添加队伍</button>' : '')
+    + '</div>';
+
+  html += '<div class="card"><h3>站名（左上=西北，右下=东南）</h3>'
+    + '<div class="setRow"><button class="btn primary" id="shuffleBtn">🎲 随机打乱 25 站</button>'
+    + '<span class="muted">打乱各格的站点分配，站名不变；仅限开局前使用</span></div>'
+    + '<div class="grid25">'
+    + cfg.stations.map((n, i) => '<input data-st="' + i + '" value="' + esc(n) + '">').join('')
+    + '</div></div>';
+
+  html += '<div class="card"><h3>数据</h3>'
+    + '<div class="setRow"><button class="btn danger" id="resetGameBtn">开局 / 清空战报</button>'
+    + '<button class="btn danger" id="resetCfgBtn">恢复默认配置</button></div>'
+    + '<div class="secTitle">导出 / 导入（换设备或裁判交接）</div>'
+    + '<textarea id="ioArea" placeholder="点「导出」后复制这里的内容；导入前把 JSON 粘进来"></textarea>'
+    + '<div class="setRow"><button class="btn" id="exportBtn">导出</button>'
+    + '<button class="btn" id="copyJsonBtn">复制JSON</button>'
+    + '<button class="btn primary" id="importBtn">导入</button></div>'
+    + '<button class="btn" id="testBtn">运行逻辑自测</button></div>';
+
+  qs('#tabBody').innerHTML = html;
+
+  /* --- 绑定 --- */
+  qs('#tabBody').querySelectorAll('[data-param]').forEach(inp => {
+    inp.onchange = () => {
+      const v = parseInt(inp.value, 10);
+      if (!isNaN(v) && v >= 1) cfg[inp.dataset.param] = v;
+      inp.value = cfg[inp.dataset.param];
+      saveCfg(); refresh();
+    };
+  });
+  qs('#cfgLineWin').onchange = e => {
+    cfg.lineWinsDuringCountdown = e.target.checked;
+    saveCfg(); refresh();
+  };
+  qs('#tabBody').querySelectorAll('[data-tn]').forEach(inp => {
+    inp.oninput = () => {
+      const t = teamOf(inp.dataset.tn);
+      t.name = inp.value.trim() || t.id;
+      saveCfg(); refresh(); renderPerspSel(); updateViewBar();
+    };
+  });
+  qs('#tabBody').querySelectorAll('[data-tc]').forEach(inp => {
+    inp.oninput = () => {
+      teamOf(inp.dataset.tc).color = inp.value;
+      saveCfg(); refresh();
+    };
+  });
+  qs('#tabBody').querySelectorAll('[data-ts]').forEach(inp => {
+    inp.onchange = () => {
+      teamOf(inp.dataset.ts).spawn = inp.value.trim();
+      saveCfg();
+    };
+  });
+  qs('#tabBody').querySelectorAll('[data-tr]').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.tr;
+      if (store.events.some(e => e.team === id)){
+        toast('该队已有战报记录，请先「清空战报」再删队', true); return;
+      }
+      const t = teamOf(id);
+      if (!confirm('删除 ' + t.name + '？')) return;
+      cfg.teams = cfg.teams.filter(x => x.id !== id);
+      saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
+    };
+  });
+  const addBtn = qs('#addTeamBtn');
+  if (addBtn) addBtn.onclick = () => {
+    const used = new Set(cfg.teams.map(t => t.id));
+    let id = null;
+    for (const c of 'ABCD'){ if (!used.has(c)){ id = c; break; } }
+    if (!id) return;
+    const palette = ['#e5484d','#3e63dd','#2e9e5b','#c07b00'];
+    cfg.teams.push({ id, name:'队伍' + id, color: palette[cfg.teams.length % 4], spawn:'' });
+    saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
+  };
+  qs('#tabBody').querySelectorAll('[data-st]').forEach(inp => {
+    inp.oninput = () => {
+      const i = Number(inp.dataset.st);
+      cfg.stations[i] = inp.value;
+      if (runtime.st && runtime.st.cells[i]) runtime.st.cells[i].name = inp.value;
+      saveCfg(); renderBoard(runtime.st, runtime.j, Date.now());
+    };
+  });
+  qs('#shuffleBtn').onclick = () => {
+    if (store.events.length){
+      toast('对局中打乱会让已有记录错位 —— 请先「开局 / 清空战报」再打乱', true); return;
+    }
+    if (!confirm('随机打乱 25 个站点在棋盘上的位置？')) return;
+    shuffleStations();
+  };
+  qs('#resetGameBtn').onclick = () => {
+    if (!confirm('清空所有战报并重新开局？（队伍与站名设置保留）')) return;
+    clearGame(); refresh(); renderTab();
+    toast('已开局，祝好运！');
+  };
+  qs('#resetCfgBtn').onclick = () => {
+    if (!confirm('恢复默认站点与配置？（当前战报将保留）')) return;
+    store.config = DEFAULT_CONFIG();
+    runtime.perspective = null;
+    saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
+  };
+  qs('#exportBtn').onclick = () => {
+    qs('#ioArea').value = JSON.stringify(store);
+    qs('#ioArea').select();
+    toast('已导出到文本框，全选复制即可');
+  };
+  qs('#copyJsonBtn').onclick = async () => {
+    const s = qs('#ioArea').value || JSON.stringify(store);
+    const ok = await copyText(s);
+    toast(ok ? '已复制 JSON' : '复制失败，请手动选择文本');
+  };
+  qs('#importBtn').onclick = () => {
+    const text = qs('#ioArea').value.trim();
+    if (!text){ toast('请先把 JSON 粘到文本框'); return; }
+    let o;
+    try{ o = JSON.parse(text); }catch(e){ toast('JSON 解析失败'); return; }
+    if (!o || !o.config || !Array.isArray(o.config.stations)
+      || o.config.stations.length !== 25 || !Array.isArray(o.events)){
+      toast('数据结构不符合要求'); return;
+    }
+    if (!confirm('导入将覆盖当前所有数据，确认？')) return;
+    const backup = { config: store.config, events: store.events, seq: store.seq };
+    qs('#ioArea').value = JSON.stringify(backup);
+    const fixed = fixStore(o);
+    store.config = fixed.config;
+    store.events = fixed.events;
+    store.seq = fixed.seq;
+    store.epoch = fixed.epoch;
+    runtime.perspective = null;
+    runtime.alertShownFor = null;
+    runtime.endDismissedSig = null;
+    saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
+    toast('导入成功（原数据已备份到文本框）');
+  };
+  qs('#testBtn').onclick = () => {
+    const r = runSelfTests();
+    toast('逻辑自测：' + r.pass + ' 通过，' + r.fail + ' 失败（详情见控制台）', true);
+  };
+}
+
+/* ================= 底部弹层（格子操作） ================= */
+function parseOpTime(){
+  const el = qs('#opTime');
+  const v = el && el.value;
+  if (!v) return null;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? null : t;
+}
+
+function openSheet(cellId){
+  runtime.sheetCell = cellId;
+  runtime.syncSheetOpen = false;
+  const name = store.config.stations[cellId];
+  const r = Math.floor(cellId / 5) + 1, c = cellId % 5 + 1;
+  let html = '<div class="grab"></div>'
+    + '<h2>' + esc(name) + ' <span class="coord">第' + r + '行 · 第' + c + '列</span>'
+    + '<button class="qbtn" id="sheetClose" style="margin-left:auto">✕</button></h2>'
+    + '<div id="sheetStatus"></div>'
+    + '<div class="secTitle">操作时间（默认此刻，可改；所有推算以填入时间为准）</div>'
+    + '<div class="opTimeRow"><input type="datetime-local" id="opTime" step="1">'
+    + '<button class="qbtn" data-d="-300">-5分</button>'
+    + '<button class="qbtn" data-d="-60">-1分</button>'
+    + '<button class="qbtn" data-d="60">+1分</button>'
+    + '<button class="qbtn" data-d="0">此刻</button></div>'
+    + '<div class="secTitle">占领（对应规则3：拍完立刻发群，再在这里登记发送时间）</div>'
+    + '<div class="capBtns">' + store.config.teams.map(t =>
+        '<button class="capBtn" data-cap="' + t.id + '" style="background:' + t.color + '">'
+        + esc(t.name) + ' 占领</button>').join('') + '</div>'
+    + '<div class="secTitle">锁定为永久（对应规则5：≥2名队友合影后可用）</div>'
+    + '<div class="lockBtns" id="lockBtns"></div>'
+    + '<div class="secTitle">回退（裁判判罚有争议时用）</div>'
+    + '<button class="btn danger" id="cellUndoBtn">撤销此格最近一次操作</button>';
+  const sheet = qs('#sheet');
+  sheet.innerHTML = html;
+  const inp = qs('#opTime');
+  inp.value = toLocalInputValue(Date.now());
+  sheet.querySelectorAll('.qbtn[data-d]').forEach(b => {
+    b.onclick = () => {
+      const cur = parseOpTime();
+      inp.value = toLocalInputValue((cur == null ? Date.now() : cur) + Number(b.dataset.d) * 1000);
+    };
+  });
+  sheet.querySelectorAll('[data-cap]').forEach(b => {
+    b.onclick = () => {
+      const at = parseOpTime();
+      if (at == null){ toast('时间格式不正确'); return; }
+      const team = b.dataset.cap;
+      const r2 = validateCapture(cellId, team, at);
+      if (!r2.ok){ toast(r2.msg); return; }
+      addEvent({ type:'capture', cell: cellId, team, at });
+      toast('已记录：' + teamOf(team).name + ' 占领 ' + store.config.stations[cellId]);
+    };
+  });
+  qs('#cellUndoBtn').onclick = () => {
+    if (undoCellLast(cellId)) toast('已撤销该格最近一次操作');
+    else toast('该格没有可撤销的操作');
+  };
+  qs('#sheetClose').onclick = closeSheet;
+  qs('#sheetMask').onclick = closeSheet;
+  sheet.classList.remove('hidden');
+  qs('#sheetMask').classList.remove('hidden');
+  updateSheetLive();
+}
+function closeSheet(){
+  runtime.sheetCell = null;
+  runtime.syncSheetOpen = false;
+  qs('#sheet').classList.add('hidden');
+  qs('#sheetMask').classList.add('hidden');
+}
+
+/* ---------- 云同步弹层：主界面「加入房间」按钮打开 ---------- */
+/* 退出房间（清掉端点/房间名）；同步栏「退出」与弹层「退出房间」共用 */
+function leaveSyncRoom(){
+  if (!confirm('退出房间？将停止云同步（本地数据不受影响）')) return;
+  store.sync.endpoint = '';
+  store.sync.room = '';
+  save();
+  renderSyncStatus();
+  renderSyncSheet();
+  toast('已退出房间');
+}
+function syncSheetHtml(){
+  const s = store.sync || {};
+  const on = !!(s.endpoint && s.room);
+  return '<div class="grab"></div>'
+    + '<h2>☁️ 云同步 <button class="qbtn" id="sheetClose" style="margin-left:auto">✕</button></h2>'
+    + '<div class="setRow"><label>端点</label>'
+    + '<input type="text" id="syncEndpoint" value="' + esc(s.endpoint) + '" '
+    + 'placeholder="gh://token@gistId 或 lc://AppID@AppKey@域名"></div>'
+    + '<div class="setRow"><label>房间名</label>'
+    + '<input type="text" id="syncRoom" value="' + esc(s.room) + '" placeholder="如 bingo-0517"></div>'
+    + '<div class="setRow"><label>只读观战（只拉取，不推送）</label>'
+    + '<input type="checkbox" id="syncRO" ' + (s.readOnly ? 'checked' : '') + '></div>'
+    + '<div class="modalBtns">'
+    + '<button class="btn primary" id="syncSaveBtn">加入 / 保存</button>'
+    + (on ? '<button class="btn" id="syncNowBtn">立即同步</button>'
+        + '<button class="btn danger" id="syncStopBtn">退出房间</button>' : '')
+    + '</div>'
+    + '<div class="muted" id="syncStatusInfo"></div>'
+    + '<div class="muted">GitHub：gh://token@gistId（token 只勾 gist 权限，建议小号，赛后删除）。'
+    + 'LeanCloud：lc://AppID@AppKey@域名。自建 REST：直接填网址。'
+    + '多设备共用同一房间名，观战端勾「只读」。</div>';
+}
+function bindSyncSheet(){
+  qs('#sheetClose').onclick = closeSheet;
+  qs('#syncSaveBtn').onclick = () => {
+    store.sync.endpoint = qs('#syncEndpoint').value.trim();
+    store.sync.room = qs('#syncRoom').value.trim();
+    if (!store.sync.endpoint || !store.sync.room){ toast('端点和房间名都要填'); return; }
+    save(); renderSyncStatus(); renderSyncSheet();
+    toast('已加入房间，正在同步…');
+    syncNow(true);
+  };
+  qs('#syncRO').onchange = e => {
+    store.sync.readOnly = e.target.checked;
+    save(); renderSyncStatus();
+  };
+  const nowBtn = qs('#syncNowBtn');
+  if (nowBtn) nowBtn.onclick = () => syncNow(true);
+  const stopBtn = qs('#syncStopBtn');
+  if (stopBtn) stopBtn.onclick = leaveSyncRoom;
+  renderSyncStatus();
+}
+function renderSyncSheet(){
+  if (!runtime.syncSheetOpen) return;
+  qs('#sheet').innerHTML = syncSheetHtml();
+  bindSyncSheet();
+}
+function openSyncSheet(){
+  runtime.sheetCell = null;
+  runtime.syncSheetOpen = true;
+  renderSyncSheet();
+  qs('#sheet').classList.remove('hidden');
+  qs('#sheetMask').classList.remove('hidden');
+}
+function updateSheetLive(){
+  const cellId = runtime.sheetCell;
+  if (cellId == null || !qs('#sheetStatus')) return;
+  const st = runtime.st, now = Date.now(), cfg = store.config;
+  const c = st.cells[cellId];
+  let html;
+  if (c.owner == null){
+    html = (st.voidLock && st.voidLock[cellId] > now)
+      ? '争议作废 · 封锁至 ' + fmtTime(st.voidLock[cellId]) + '（还剩 ' + fmtDur(st.voidLock[cellId] - now) + '），期内不能占领'
+      : '当前无主';
+  } else {
+    const t = teamOf(c.owner);
+    html = '归属：<b style="color:' + t.color + '">' + esc(t.name) + '</b> · 占领于 ' + fmtTime(c.since);
+    if (c.permanent){
+      html += ' · 🔒 已永久';
+    } else {
+      const until = c.since + cfg.protectMin * 60000;
+      html += now < until
+        ? ' · 保护期至 ' + fmtTime(until) + '（还剩 ' + fmtDur(until - now) + '）'
+        : ' · 保护期已过，可被抢占';
+    }
+  }
+  qs('#sheetStatus').innerHTML = html;
+
+  const wrap = qs('#lockBtns');
+  if (c.owner == null){
+    wrap.innerHTML = '<span class="muted">该站尚未被占领，先占领才能锁定。</span>';
+  } else {
+    const t = teamOf(c.owner);
+    const cd = st.teamCd[t.id];
+    const sub = c.permanent ? '已是永久站'
+      : (cd && now < cd ? 'CD剩 ' + fmtDur(cd - now) : (cd ? 'CD已过，可用' : '可用'));
+    wrap.innerHTML = '<button class="lockBtn" id="lockBtn" '
+      + (c.permanent ? 'disabled ' : '')
+      + 'style="color:' + t.color + ';border-color:' + t.color + '">'
+      + esc(t.name) + ' 锁定为永久<span class="lockSub">' + sub + '</span></button>';
+    const lb = qs('#lockBtn');
+    if (lb && !c.permanent){
+      lb.onclick = () => {
+        const at = parseOpTime();
+        if (at == null){ toast('时间格式不正确'); return; }
+        const r2 = validateLock(cellId, t.id, at);
+        if (!r2.ok){ toast(r2.msg); return; }
+        addEvent({ type:'lock', cell: cellId, team: t.id, at });
+        toast('已锁定：' + store.config.stations[cellId] + ' → ' + t.name + '永久站');
+      };
+    }
+  }
+  const ub = qs('#cellUndoBtn');
+  if (ub) ub.style.display = cellHasLive(cellId) ? '' : 'none';
+}
+
+/* ================= Tab 切换 ================= */
+function renderTab(){
+  if (runtime.tab === 'status') renderStatusTab();
+  else if (runtime.tab === 'records') renderRecordsTab();
+  else renderSettingsTab();
+}
+
+/* ================= 初始化 ================= */
+function init(){
+  renderPerspSel();
+  updateViewBar();
+  buildMetroMap();   // metro-map.js：静态线路只画一次
+  refresh();
+  renderTab();
+
+  qs('#board').addEventListener('click', e => {
+    const cell = e.target.closest('.cell');
+    if (cell) openSheet(Number(cell.dataset.cell));
+  });
+  qs('#dispSeg').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    runtime.disp = b.dataset.disp;
+    [...qs('#dispSeg').querySelectorAll('button')].forEach(x => x.classList.toggle('on', x === b));
+    qs('#boardWrap').dataset.disp = runtime.disp;
+    qs('#board').classList.toggle('hidden', runtime.disp !== 'board');
+    qs('#mapWrap').classList.toggle('hidden', runtime.disp !== 'map');
+  });
+  qs('#mapWrap').addEventListener('click', e => {
+    const g = e.target.closest('[data-cell]');
+    if (g) openSheet(Number(g.dataset.cell));
+  });
+  qs('#viewSeg').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    runtime.view = b.dataset.view;
+    updateViewBar();
+    renderBoard(runtime.st, runtime.j, Date.now());
+  });
+  qs('#perspSel').addEventListener('change', e => {
+    runtime.perspective = e.target.value;
+    updateViewBar();
+    renderBoard(runtime.st, runtime.j, Date.now());
+  });
+  qs('#tabs').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    runtime.tab = b.dataset.tab;
+    [...qs('#tabs').querySelectorAll('button')].forEach(x => x.classList.toggle('on', x === b));
+    renderTab();
+  });
+  qs('#alertOk').onclick = () => qs('#alertModal').classList.add('hidden');
+  qs('#barSyncJoin').onclick = () => openSyncSheet();
+  qs('#barSyncNow').onclick = () => syncNow(true);
+  qs('#barSyncLeave').onclick = leaveSyncRoom;
+
+  setInterval(refresh, 1000);
+  if (store.sync.endpoint && store.sync.room){
+    syncNow(false);                            // 打开页面立即拉一次
+    setInterval(() => syncNow(false), 5000);   // 每 5 秒轮询（dirty 时顺带推送）
+  }
+}
+init();
+</script>
+</body>
+</html>
