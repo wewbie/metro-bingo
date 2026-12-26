@@ -1571,7 +1571,7 @@ const MAP_NET = {
   [-125,-375,0,'龙泽','mb'],
   [-165,-295,0,'上地','lm'],
   [-165,-255,0,'五道口','lm'],
-  [-137.5,-320,0,'朱房北','mt'],
+  [-137.5,-327.5,0,'朱房北','mt'],
   [-171,-420,0,'生命科学园','lm'],
   [-168,-355,1,'西二旗','lm'],
   [-168,-327.5,1,'清河站','lm'],
@@ -2132,7 +2132,7 @@ const MAP_NET = {
   [148,149,12,0,0,0,0,0,-5],
   [151,150,12,0,0,0,0,0,-5],
   [151,33,12,0,0,0,0,0,-5],
-  [154,149,12,1,1,0,3,20,-5],
+  [154,149,12,1,1,0,0,20,-5],
   [98,101,13,0,0,0,0,0,-5],
   [100,98,13,0,0,0,0,0,-5],
   [100,281,13,0,0,0,0,0,-5],
@@ -2231,10 +2231,10 @@ const MAP_NET = {
   [200,199,18,0,0,0,0,7,-5],
   [202,199,18,0,0,3,0,7,-5],
   [202,397,18,0,0,3,0,7,-5],
-  [152,155,19,1,0,0,-3,20,-5],
+  [152,155,19,0,0,0,0,0,-5],
   [152,260,19,0,0,0,0,7,-5],
-  [154,153,19,0,0,-3,0,7,-5],
-  [155,154,19,0,1,-3,-3,7.5,-5],
+  [154,153,19,0,1,0,0,0,-5],
+  [155,154,19,0,1,-3,-3,0,-5],
   [164,153,19,0,0,0,0,0,-5],
   [164,165,19,0,0,0,0,0,-5],
   [165,166,19,0,0,0,0,0,-5],
@@ -2326,12 +2326,12 @@ const MAP_NET = {
   [43,44,7,0,0,0,0,0,-4],
   [44,11,7,0,0,0,0,0,-4],
   [131,146,12,1,1,0,0,20,-4],
-  [150,155,12,0,1,0,3,7.5,-4],
+  [150,155,12,0,0,0,0,0,-4],
   [102,103,13,0,0,0,0,0,-4],
   [407,408,16,0,0,0,0,10,-4],
   [400,401,23,0,0,0,0,10,-4],
   [403,404,23,0,0,0,0,10,-4],
-  [155,154,12,0,0,3,3,7.5,-3],
+  [155,154,12,0,0,3,3,0,-3],
   [126,128,13,0,0,0,0,7,-1],
   [187,186,0,0,0,0,0,10,0],
   [186,185,0,0,0,0,0,10,0],
@@ -2392,8 +2392,12 @@ const MAP_NET = {
 };
 /*__NET_DATA_END__*/
 
-/* 视窗（beijing.json 坐标）：覆盖 25 个 Bingo 站点及其周边线网 */
+/* 默认视窗（beijing.json 坐标）：覆盖 25 个 Bingo 站点及其周边线网（打开地图 / 复位时看到的内容） */
 const MAP_VIEW = { x:-365, y:-475, w:725, h:665 };
+
+/* 全线网范围（beijing.json 坐标）：MAP_NET 节点 x∈[-770,760]、y∈[-545,470] 外扩 15。
+ * 缩放/平移的视图不得超出它；缩小到 MAP_ZOOM_MIN 时横向恰好铺满全线网（上下留白居中） */
+const MAP_FULL = { x:-785, y:-560, w:1560, h:1050 };
 
 /* 绘制尺寸（与视窗同一坐标单位） */
 const MAP_STYLE = {
@@ -2485,9 +2489,11 @@ function mapEdgePts(e){
   // 端点沿垂直于首/末段方向偏移（平行线并排）
   if (offF || offT){
     const n = pts.length;
+    // 首/末段方向都要在改动端点之前取：两点的边里 pts[0] 既是首段起点也是末段参照，先偏移会让末段歪掉
     let ax = pts[1][0] - pts[0][0], ay = pts[1][1] - pts[0][1], L = Math.hypot(ax, ay) || 1;
+    const bx = pts[n - 1][0] - pts[n - 2][0], by = pts[n - 1][1] - pts[n - 2][1], Lb = Math.hypot(bx, by) || 1;
     if (offF){ pts[0] = [pts[0][0] - ay / L * offF, pts[0][1] + ax / L * offF]; }
-    ax = pts[n - 1][0] - pts[n - 2][0]; ay = pts[n - 1][1] - pts[n - 2][1]; L = Math.hypot(ax, ay) || 1;
+    ax = bx; ay = by; L = Lb;
     if (offT){ pts[n - 1] = [pts[n - 1][0] - ay / L * offT, pts[n - 1][1] + ax / L * offT]; }
   }
   return { pts: pts, r: rcf };
@@ -2520,7 +2526,8 @@ function buildMetroMap(){
   let cBasic = '', cHub = '';
   for (const n of MAP_NET.nodes){
     const x = n[0], y = n[1], kind = n[2];
-    if (x < V.x - 12 || x > V.x + V.w + 12 || y < V.y - 12 || y > V.y + V.h + 12) continue;
+    const F = MAP_FULL;
+    if (x < F.x - 12 || x > F.x + F.w + 12 || y < F.y - 12 || y > F.y + F.h + 12) continue;
     if (kind === 0){
       cBasic += '<circle cx="' + x + '" cy="' + y + '" r="' + st.stnR + '"/>';
     } else if (kind === 1){
@@ -2556,7 +2563,7 @@ function buildMetroMap(){
     + '<button type="button" id="mapZoomIn" title="放大">＋</button>'
     + '<button type="button" id="mapZoomReset" title="复位">⟲</button>'
     + '</span></div>' + s + '<div class="mapTip" id="mapTip"></div>' + legend
-    + '<div class="mapNote">拖动平移（放大后）· 滚轮/双指缩放 · 双击放大 · 圆圈颜色=归属 · 呼吸外圈=保护期 · 点击站点可登记占领 · 站名不在线网内的格子在地图上无标记</div>';
+    + '<div class="mapNote">拖动平移 · 滚轮/双指缩放 · 双击放大 · 圆圈颜色=归属 · 呼吸外圈=保护期 · 点击站点可登记占领 · 站名不在线网内的格子在地图上无标记</div>';
   bindMapZoom();
 }
 
@@ -2598,46 +2605,53 @@ function renderMetroMap(st, j, now){
 
 /* ================= 线网图缩放 / 平移 =================
  * 通过改写 SVG viewBox 实现（DOM 结构不变，每秒重建的标记层不受影响）：
- * - 单指/鼠标拖动平移（放大后），双指捏合缩放，滚轮缩放，双击放大（已放大较多时双击复位），右上角按钮 ＋/－/⟲
- * - 缩放范围 1×（整图）～ 8×，视图始终限制在初始视窗内，不会拖丢
+ * - 单指/鼠标拖动平移，双指捏合缩放，滚轮缩放，双击放大（已放大较多时双击复位），右上角按钮 ＋/－/⟲
+ * - 缩放范围 MAP_ZOOM_MIN（全线网）～ 8×（相对默认视窗 MAP_VIEW）；k<1 即缩小到默认视窗之外
+ * - 视图始终限制在全线网范围 MAP_FULL 内，不会拖丢；1× 时也能横向拖动看外围线路
  * - 拖动/捏合后吞掉紧随的 click，避免误触打开登记面板
  */
 const MAP_ZOOM_MAX = 8;
-let mapZoom = null;            // { k, x, y }；null = 复位状态（与 MAP_VIEW 相同）
+const MAP_ZOOM_MIN = MAP_VIEW.w / MAP_FULL.w;   // ≈0.465：再小就只增留白不多显示线路
+let mapZoom = null;            // { k, x, y }；null = 默认视窗（与 MAP_VIEW 相同）
 let mapSuppressClickUntil = 0;
 
 function mapZoomCur(){
   return mapZoom || { k: 1, x: MAP_VIEW.x, y: MAP_VIEW.y };
 }
 function mapZoomClamp(k, x, y){
-  k = Math.max(1, Math.min(MAP_ZOOM_MAX, k));
-  const V = MAP_VIEW, w = V.w / k, h = V.h / k;
-  x = Math.max(V.x, Math.min(V.x + V.w - w, x));
-  y = Math.max(V.y, Math.min(V.y + V.h - h, y));
+  k = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, k));
+  const V = MAP_VIEW, F = MAP_FULL, w = V.w / k, h = V.h / k;
+  x = Math.max(F.x, Math.min(F.x + F.w - w, x));
+  // 视图比全线网还高时（缩小到 MIN 附近）纵向居中，上下留白
+  y = h >= F.h ? F.y + (F.h - h) / 2 : Math.max(F.y, Math.min(F.y + F.h - h, y));
   return { k: k, x: x, y: y };
+}
+/* 视图与默认视窗完全重合时归一化为 null（复位态） */
+function mapZoomNorm(z){
+  const V = MAP_VIEW;
+  return (Math.abs(z.k - 1) < 1e-6 && Math.abs(z.x - V.x) < 0.01 && Math.abs(z.y - V.y) < 0.01) ? null : z;
 }
 function mapZoomApply(){
   const svg = document.getElementById('metroSvg');
   if (!svg) return;
   const V = MAP_VIEW, z = mapZoomCur();
-  if (z.k <= 1.0001){
+  if (!mapZoom){
     svg.setAttribute('viewBox', V.x + ' ' + V.y + ' ' + V.w + ' ' + V.h);
   } else {
     svg.setAttribute('viewBox', z.x.toFixed(3) + ' ' + z.y.toFixed(3) + ' ' + (V.w / z.k).toFixed(3) + ' ' + (V.h / z.k).toFixed(3));
   }
   const zo = document.getElementById('mapZoomOut'), rs = document.getElementById('mapZoomReset');
-  if (zo) zo.disabled = z.k <= 1.0001;
-  if (rs) rs.disabled = z.k <= 1.0001;
+  if (zo) zo.disabled = z.k <= MAP_ZOOM_MIN + 1e-6;
+  if (rs) rs.disabled = !mapZoom;
 }
 /* 以 SVG 用户坐标 (cx,cy) 为不动点缩放 factor 倍 */
 function mapZoomAt(cx, cy, factor){
   const V = MAP_VIEW, z = mapZoomCur();
-  const k2 = Math.max(1, Math.min(MAP_ZOOM_MAX, z.k * factor));
+  const k2 = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z.k * factor));
   if (Math.abs(k2 - z.k) < 1e-6) return;
   const w0 = V.w / z.k, h0 = V.h / z.k, w2 = V.w / k2, h2 = V.h / k2;
   const rx = (cx - z.x) / w0, ry = (cy - z.y) / h0;
-  mapZoom = mapZoomClamp(k2, cx - rx * w2, cy - ry * h2);
-  if (mapZoom.k <= 1.0001) mapZoom = null;
+  mapZoom = mapZoomNorm(mapZoomClamp(k2, cx - rx * w2, cy - ry * h2));
   mapZoomApply();
 }
 function mapZoomCenter(factor){
@@ -2664,12 +2678,12 @@ function mapClientToSvg(clientX, clientY){
     y: z.y + (clientY - r.top) / (r.height || 1) * V.h / z.k,
   };
 }
-/* 1× 整图已完整显示时，拖动会提示先放大 */
+/* 已缩小到全线网（视图内没有可平移的空间）时，拖动会提示先放大 */
 let mapTipTimer = 0;
 function mapTipShow(){
   const el = document.getElementById('mapTip');
   if (!el) return;
-  el.textContent = '整图已完整显示 · 先放大（＋ / 滚轮 / 双指）再拖动平移';
+  el.textContent = '已是全线网视图 · 先放大（＋ / 滚轮 / 双指）再拖动平移';
   el.classList.add('show');
   clearTimeout(mapTipTimer);
   mapTipTimer = setTimeout(() => el.classList.remove('show'), 1800);
@@ -2708,22 +2722,21 @@ function bindMapZoom(){
       if (!dragging && downPos && Math.hypot(x - downPos.x, y - downPos.y) > 5) dragging = true;
       if (!dragging) return false;
       const z = mapZoomCur();
-      if (z.k <= 1.0001){ mapTipShow(); return true; }   // 1× 整图可见，没有可平移的空间
+      if (z.k <= MAP_ZOOM_MIN + 1e-6){ mapTipShow(); return true; }   // 已缩小到全线网，没有可平移的空间
       const r = svg.getBoundingClientRect(), V = MAP_VIEW;
       const dx = (x - px) * (V.w / z.k) / (r.width || 1);
       const dy = (y - py) * (V.h / z.k) / (r.height || 1);
-      mapZoom = mapZoomClamp(z.k, z.x - dx, z.y - dy);
+      mapZoom = mapZoomNorm(mapZoomClamp(z.k, z.x - dx, z.y - dy));
       mapZoomApply();
       return true;
     } else if (pts.size === 2 && pinch){
       const ab = vals();
-      const k = Math.max(1, Math.min(MAP_ZOOM_MAX, pinch.k0 * dist2(ab[0], ab[1]) / pinch.d0));
+      const k = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, pinch.k0 * dist2(ab[0], ab[1]) / pinch.d0));
       const r = svg.getBoundingClientRect(), V = MAP_VIEW;
       const fx = ((ab[0].x + ab[1].x) / 2 - r.left) / (r.width || 1);
       const fy = ((ab[0].y + ab[1].y) / 2 - r.top) / (r.height || 1);
       const w = V.w / k, h = V.h / k;
-      mapZoom = mapZoomClamp(k, pinch.mx - fx * w, pinch.my - fy * h);
-      if (mapZoom.k <= 1.0001) mapZoom = null;
+      mapZoom = mapZoomNorm(mapZoomClamp(k, pinch.mx - fx * w, pinch.my - fy * h));
       mapZoomApply();
       return true;
     }
@@ -2899,15 +2912,119 @@ function renderRecordsTab(){
 
 /* ================= Tab：设置 ================= */
 
-/* 随机打乱 25 个站点在棋盘上的位置（Fisher–Yates） */
+/* 加权随机抽站：离市中心（天安门）越近权重越高，远郊权重骤降。
+   权重 = 1 / (1 + (距离 / PICK_SCALE)^6)（坐标为 beijing.json 网格单位，约 40 单位 = 1 km）：
+   距离 2.5km → 0.98，5km → 0.5，7.5km → 0.13，10km → 0.02，12.5km → 0.003，15km → 0.001 */
+const PICK_SCALE = 190;    // 半权重距离（约 4.75km）
+const PICK_CENTER = [20, 0];
+function stationPickWeight(p){
+  const d = Math.hypot(p[0] - PICK_CENTER[0], p[1] - PICK_CENTER[1]) / PICK_SCALE;
+  const q = d * d * d;
+  return 1 / (1 + q * q);
+}
+/* 抽站权重：距离权重 × 换乘站折减。只有**10 号线环线以内**的换乘站减半，
+   环线以外（含环线上）的换乘站不折减（远处的换乘站本来就是必去的目的地）。
+   换乘站 = MAP_NET.nodes 里 kind===1 的站 */
+const PICK_XFER_FACTOR = 0.5;
+let pickXfer = null;
+let pickLoop = null;      // 10 号线环：{c: 质心, pts: 按极角排序的车站多边形}
+
+/* 10 号线各站按围绕质心的极角排序，连成多边形（环线近似凸形，质心能“看到”每个顶点） */
+function buildPickLoop(){
+  const li = MAP_NET.lines.findIndex(l => /^10号线/.test(l[0]));
+  const pts = [];
+  if (li >= 0){
+    for (const e of MAP_NET.edges){
+      if (e[2] !== li) continue;
+      for (const i of [e[0], e[1]]){
+        const n = MAP_NET.nodes[i];
+        if (n[2] !== 2 && n[3] && !pts.some(p => p[0] === n[0] && p[1] === n[1])) pts.push([n[0], n[1]]);
+      }
+    }
+    const c = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    pts.sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
+    return { c, pts };
+  }
+  return null;
+}
+/* 点是否在环线内：从质心射向该点的线段（t∈(0,1)）途中不穿过任何一条多边形边 */
+function inPickLoop(p){
+  if (!pickLoop) pickLoop = buildPickLoop();
+  if (!pickLoop || pickLoop.pts.length < 3) return true;      // 没有环线数据 → 一律按环内处理
+  const c = pickLoop.c, pts = pickLoop.pts, dx = p[0] - c[0], dy = p[1] - c[1];
+  for (let i = 0; i < pts.length; i++){
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const sx = b[0] - a[0], sy = b[1] - a[1];
+    const den = dx * sy - dy * sx;
+    if (!den) continue;
+    const ax = a[0] - c[0], ay = a[1] - c[1];
+    const t = (ax * sy - ay * sx) / den, u = (ax * dy - ay * dx) / den;
+    if (t > 1e-6 && t < 1 - 1e-6 && u >= 0 && u < 1) return false;   // 穿出环线 → 环外
+  }
+  return true;
+}
+function pickWeight(name){
+  if (!pickXfer){
+    pickXfer = new Set();
+    for (const n of MAP_NET.nodes) if (n[2] === 1 && n[3]) pickXfer.add(n[3]);
+  }
+  const p = MAP_POS[name];
+  if (!pickXfer.has(name) || !inPickLoop(p)) return stationPickWeight(p);
+  return stationPickWeight(p) * PICK_XFER_FACTOR;
+}
+const PICK_MIN_DIST = 60;   // 所选站之间的最小间距（约 1.5km）
+
+/* 加权抽样 + 间距约束：每轮按剩余权重成比例抽一个，选中后把离它 < PICK_MIN_DIST 的站
+   全部排除（权重置 0）。按当前间距凑不满时逐步放宽（×0.7）再抽。
+   单站权重见 pickWeight：距离权重 × 换乘站减半 */
+function pickStations(count){
+  const names = Object.keys(MAP_POS).filter(n => !(n in MAP_ALIAS));   // 别名不重复入池
+  const w = names.map(pickWeight);
+  const out = [];
+  let minD = PICK_MIN_DIST;
+  for (let c = 0; c < count && names.length; c++){
+    let r = Math.random() * w.reduce((s, x) => s + x, 0);
+    if (r <= 0){                                   // 剩余候选全被排除 → 放宽间距（已选中的仍排除）
+      minD *= 0.7;
+      for (let j = 0; j < names.length; j++) w[j] = out.includes(names[j]) ? 0 : pickWeight(names[j]);
+      c--; continue;
+    }
+    let k = 0;
+    while (k < w.length - 1 && r > w[k]) r -= w[k++];
+    while (w[k] <= 0) k = (k + 1) % w.length;      // 落在已排除的站上 → 顺延到下一个候选
+    const p = MAP_POS[names[k]];
+    out.push(names[k]);
+    w[k] = 0;
+    for (let j = 0; j < names.length; j++){
+      const q = MAP_POS[names[j]];
+      if (w[j] > 0 && Math.hypot(q[0] - p[0], q[1] - p[1]) < minD) w[j] = 0;
+    }
+  }
+  return out;
+}
+
 function shuffleStations(){
   const a = store.config.stations;
-  for (let i = a.length - 1; i > 0; i--){
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
+  const picked = pickStations(a.length);
+  for (let i = 0; i < a.length; i++) a[i] = picked[i];
   saveCfg(); refresh(); renderSettingsTab();
-  toast('已随机打乱站点布局 🎲');
+  toast('已从全线网随机抽取 ' + a.length + ' 个站点 🎲');
+}
+
+/* 提交某一格的站名改动。返回是否成功；失败时把输入框还原 */
+function commitStation(i, value, inp){
+  const cfg = store.config;
+  const name = String(value || '').trim();
+  const fail = msg => { if (inp) inp.value = cfg.stations[i]; toast(msg, true); };
+  if (!name){ fail('站名不能为空'); return false; }
+  if (cfg.stations.some((n, k) => k !== i && n === name)){ fail('「' + name + '」已在棋盘上，不能重复'); return false; }
+  if (cfg.stations[i] === name) return true;
+  cfg.stations[i] = name;
+  saveCfg();                         // 刷新 updatedAt + 置 syncDirty → 云端
+  refresh();                         // 棋盘、地图标记、详情全部重算
+  if (inp) inp.value = name;
+  toast(MAP_POS[name] ? '已改为「' + name + '」' : '已改为「' + name + '」（线网图上没有此站，地图上不显示标记）', !MAP_POS[name]);
+  return true;
 }
 
 function renderSettingsTab(){
@@ -2937,8 +3054,8 @@ function renderSettingsTab(){
     + '</div>';
 
   html += '<div class="card"><h3>站名（左上=西北，右下=东南）</h3>'
-    + '<div class="setRow"><button class="btn primary" id="shuffleBtn">🎲 随机打乱 25 站</button>'
-    + '<span class="muted">打乱各格的站点分配，站名不变；仅限开局前使用</span></div>'
+    + '<div class="setRow"><button class="btn primary" id="shuffleBtn">🎲 随机抽取 25 站</button>'
+    + '<span class="muted">按离市中心的距离加权随机抽 25 站（越远越难抽到）；仅限开局前使用。也可直接改下方单个站名（回车或点别处保存，自动同步到云端）</span></div>'
     + '<div class="grid25">'
     + cfg.stations.map((n, i) => '<input data-st="' + i + '" value="' + esc(n) + '">').join('')
     + '</div></div>';
@@ -3009,19 +3126,17 @@ function renderSettingsTab(){
     cfg.teams.push({ id, name:'队伍' + id, color: palette[cfg.teams.length % 4], spawn:'' });
     saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
   };
+  /* 手动改站名：回车或失焦时提交（commitStation）。已加入房间时经 saveCfg 标脏，
+     下个同步周期（≤5s）整份 config 推到云端；其他端拉取后棋盘与地图同步更新 */
   qs('#tabBody').querySelectorAll('[data-st]').forEach(inp => {
-    inp.oninput = () => {
-      const i = Number(inp.dataset.st);
-      cfg.stations[i] = inp.value;
-      if (runtime.st && runtime.st.cells[i]) runtime.st.cells[i].name = inp.value;
-      saveCfg(); renderBoard(runtime.st, runtime.j, Date.now());
-    };
+    inp.onchange = () => commitStation(Number(inp.dataset.st), inp.value, inp);
+    inp.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); inp.blur(); } };
   });
   qs('#shuffleBtn').onclick = () => {
     if (store.events.length){
       toast('对局中打乱会让已有记录错位 —— 请先「开局 / 清空战报」再打乱', true); return;
     }
-    if (!confirm('随机打乱 25 个站点在棋盘上的位置？')) return;
+    if (!confirm('按距离加权从北京地铁全线网随机抽取 25 个站（市中心附近概率高，远郊概率很低）？')) return;
     shuffleStations();
   };
   qs('#resetGameBtn').onclick = () => {
