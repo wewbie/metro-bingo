@@ -1022,9 +1022,15 @@ function validateLock(cellId, teamId, at){
       PUT {base}/rooms/{room}      -> body {rev,doc}；200 {rev:rev+1} | 409 冲突
    2) LeanCloud 国内直连：lc://AppID@AppKey@API域名（免费开发版即可，无 CAS，竞态可接受）
    3) GitHub Gist：gh://token@gistId —— 用 gist 文件存文档，读改写无 CAS；
-      国内访问 api.github.com 不稳定，是三者中最不可靠的选项
+      国内访问 api.github.com 不稳定，是三者中最不可靠的选项。
+      一个房间一个文件（ghFileName），同 gist 内不同房间名互不影响
    只读观战模式只 GET 不 PUT。同步单位为整文档 {epoch, config, events}，合并逻辑在 mergeDocs。 */
-const GH_FILE = 'metro-bingo-sync.json';
+function ghFileName(room){
+  /* gist 文件名：房间名里的路径/控制字符换成 _；空名落到 default */
+  const name = String(room || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_')
+    .replace(/^\.+/, '').slice(0, 100);
+  return 'metro-bingo-sync-' + (name || 'default') + '.json';
+}
 function parseEndpoint(u){
   u = String(u || '').trim();
   if (!u) throw new Error('端点为空');
@@ -1081,7 +1087,7 @@ async function syncGet(){
     if (r.status === 401) throw new Error('GitHub token 无效（401）');
     if (r.status === 403) throw new Error('GitHub 限流或 token 无 gist 权限（403）');
     if (!r.ok) throw new Error('GitHub GET ' + r.status);
-    const f = r.json && r.json.files && r.json.files[GH_FILE];
+    const f = r.json && r.json.files && r.json.files[ghFileName(roomName)];
     if (!f || !f.content) return { rev:0, doc:null };
     let inner = null;
     try{ inner = JSON.parse(f.content); }catch(e){}
@@ -1113,7 +1119,7 @@ async function syncPut(remote, doc){
     const content = JSON.stringify({ rev:(remote.rev||0)+1, doc });
     const r = await fetchJson('https://api.github.com/gists/' + encodeURIComponent(ep.gist),
       { method:'PATCH', headers: ghHeaders(ep),
-        body: JSON.stringify({ files: { [GH_FILE]: { content } } }) });
+        body: JSON.stringify({ files: { [ghFileName(roomName)]: { content } } }) });
     if (r.status === 403) throw new Error('GitHub 限流或 token 无 gist 权限（403）');
     if (!r.ok) throw new Error('GitHub PUT ' + r.status);
     return;
