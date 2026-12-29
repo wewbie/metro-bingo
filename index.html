@@ -135,6 +135,9 @@ input,select,textarea{font-family:inherit; font-size:16px; color:var(--ink); bac
 .recItem:last-child{border-bottom:none;}
 .recItem .rseq{color:var(--sub);font-size:11px;width:26px;flex:none;font-variant-numeric:tabular-nums;}
 .recItem .rtime{margin-left:auto;color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums;}
+.recItem .rplayer{font-weight:700;}
+.playerRow{display:flex;flex-wrap:wrap;gap:8px;}
+.playerRow select{flex:1;min-width:130px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--card);color:var(--ink);font-size:13px;}
 .recItem .undoBtn{border:1px solid var(--bad);color:var(--bad);background:transparent;border-radius:7px;padding:3px 8px;font-size:12px;}
 
 /* 设置 */
@@ -307,8 +310,8 @@ const DEFAULT_STATIONS = [
 ];
 const DEFAULT_CONFIG = () => ({
   teams: [
-    { id:'A', name:'红队', color:'#e5484d', spawn:'' },
-    { id:'B', name:'蓝队', color:'#3e63dd', spawn:'' },
+    { id:'A', name:'红队', color:'#e5484d', spawn:'', players:[] },   // players = 队员名单（字符串数组）
+    { id:'B', name:'蓝队', color:'#3e63dd', spawn:'', players:[] },
   ],
   stations: DEFAULT_STATIONS.slice(),   // 25 个站名，id = 行*5+列
   protectMin: 20, lockCdMin: 30,
@@ -824,6 +827,25 @@ function runSelfTests(){
     t('分析：距连线=1（对角差1格）', lineInfo(st.cells,'A').best === 4);
     const comp = completingCells(st.cells,'A');
     t('分析：识别出机会格(24)', comp.has(24) && comp.size === 1); }
+  { /* 玩家 / 记录人：事件带 player（队员）与 by（记录人）两个名字字段，
+       经云同步净化 / 合并后原样保留（远端事件重放校验只看 cell/team/at） */
+    const local = { epoch:0, config:cfg, events:[
+      {seq:1,uid:'pa-1',type:'capture',cell:0,team:'A',at:T0,player:'小王',by:'裁判老王'}] };
+    const remote = { epoch:0, config:cfg, events:[
+      {seq:2,uid:'pb-1',type:'capture',cell:1,team:'B',at:T0 + MIN,player:'小李',by:'蓝队记录'},
+      {seq:3,uid:'pb-2',type:'lock',cell:1,team:'B',at:T0 + 2*MIN,player:'',by:''}] };
+    const m = mergeDocs(local, remote);
+    const byUid = u => m.events.find(e => e.uid === u) || {};
+    t('玩家：本机与远端事件的 player/by 经合并后原样保留',
+      m.events.length === 3 && byUid('pa-1').player === '小王' && byUid('pa-1').by === '裁判老王'
+      && byUid('pb-1').player === '小李' && byUid('pb-1').by === '蓝队记录'
+      && byUid('pb-2').player === '' && byUid('pb-2').by === '');
+    const fx = fixStore({ config:{ teams:[{ id:'A', name:'红队', color:'#e5484d', spawn:'', players:[' 小王 ', '', '小王', 3] }],
+        stations: DEFAULT_STATIONS.slice() }, events:[{ seq:1, type:'capture', cell:0, team:'A', at:T0 }] });
+    t('玩家：旧数据补齐队员名单（去空项/去首尾空白）与记录人字段',
+      fx.config.teams[0].players.join() === '小王,小王' && fx.recorder === '');
+    t('玩家：旧记录没有 player 字段，读取时得到 undefined（战报据此不显示玩家）',
+      !('player' in fx.events[0]) && !('by' in fx.events[0])); }
   console.log('结果：' + pass + ' 通过，' + fail + ' 失败');
   return { pass, fail };
 }
@@ -842,6 +864,12 @@ function fixStore(o){
   if (!Array.isArray(o.config.teams) || !o.config.teams.length){
     o.config = Object.assign(DEFAULT_CONFIG(), o.config);
   }
+  /* 队员名单（旧数据 / 旧版本推来的 config 没有这个字段） */
+  (o.config.teams || []).forEach(t => {
+    if (!Array.isArray(t.players)) t.players = [];
+    t.players = t.players.filter(p => typeof p === 'string' && p.trim()).map(p => p.trim());
+  });
+  o.recorder = typeof o.recorder === 'string' ? o.recorder : '';   // 本机记录人昵称（随事件写入 by 字段）
   o.config.protectMin      = o.config.protectMin      ?? 20;
   o.config.lockCdMin       = o.config.lockCdMin       ?? 30;
   o.config.endTriggerCells = o.config.endTriggerCells ?? 20;
@@ -2935,11 +2963,15 @@ function renderRecordsTab(){
     html += '<button class="btn danger" id="undoTailBtn">撤销最后一条（#' + tail.seq + '）</button><div style="height:8px"></div>';
     html += [...live].sort((a,b) => b.seq - a.seq).map(e => {
       const t = teamOf(e.team);
+      /* player = 队员（弹层里选的）；by = 记录人（登记这台设备的昵称）。旧记录两个字段都没有 */
+      const who = ('player' in e) ? (e.player ? esc(e.player) : '<span class="muted">未指定</span>') : null;
+      const by = e.by ? ' · 记录 ' + esc(e.by) : '';
       return '<div class="recItem"><span class="rseq">#' + e.seq + '</span>'
         + '<span>' + (e.type === 'capture' ? '📸' : '🔒') + '</span>'
         + '<span style="color:' + t.color + ';font-weight:600">' + esc(t.name) + '</span>'
+        + (who != null ? '<span class="rplayer">' + who + '</span>' : '')
         + '<span>' + (e.type === 'capture' ? '占领' : '锁定') + esc(store.config.stations[e.cell]) + '</span>'
-        + '<span class="rtime">' + fmtTime(e.at) + '</span>'
+        + '<span class="rtime">' + fmtTime(e.at) + by + '</span>'
         + (e === tail ? '<button class="undoBtn" data-undo="1">撤销</button>' : '')
         + '</div>';
     }).join('');
@@ -3092,6 +3124,14 @@ function renderSettingsTab(){
     + (cfg.teams.length > 2 ? '<button class="btn danger" data-tr="' + t.id + '">删</button>' : '')
     + '</div>').join('')
     + (cfg.teams.length < 4 ? '<button class="btn" id="addTeamBtn">＋ 添加队伍</button>' : '')
+    + '<div class="secTitle">队员名单</div>'
+    + '<div class="muted">登记占领/锁定时选对应的队员，战报里就会显示「谁做了什么」。多个名字用逗号分隔；名单随设置同步到各端。</div>'
+    + cfg.teams.map(t =>
+        '<div class="setRow"><input type="color" data-tc2="' + t.id + '" value="' + t.color + '" disabled style="opacity:.85">'
+        + '<input type="text" data-tp="' + t.id + '" value="' + esc((t.players || []).join('，')) + '" placeholder="' + esc(t.name) + ' 队员，如：小王，小李"></div>').join('')
+    + '<div class="secTitle">记录人（本机）</div>'
+    + '<div class="setRow"><input type="text" id="recorderInp" value="' + esc(store.recorder || '') + '" placeholder="你的昵称，如：裁判老王">'
+    + '<span class="muted">只保存在本机；本机登记的每条记录都会带上它</span></div>'
     + '</div>';
 
   html += '<div class="card"><h3>站名（左上=西北，右下=东南）</h3>'
@@ -3145,6 +3185,23 @@ function renderSettingsTab(){
       saveCfg();
     };
   });
+  qs('#tabBody').querySelectorAll('[data-tp]').forEach(inp => {
+    inp.onchange = () => {
+      const t = teamOf(inp.dataset.tp);
+      const names = [];
+      inp.value.split(/[,，、\n]/).map(s => s.trim()).filter(Boolean)
+        .forEach(n => { if (!names.includes(n)) names.push(n); });
+      t.players = names;
+      inp.value = names.join('，');
+      saveCfg();
+    };
+    inp.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); inp.blur(); } };
+  });
+  qs('#recorderInp').onchange = e => {
+    store.recorder = e.target.value.trim();
+    e.target.value = store.recorder;
+    save();
+  };
   qs('#tabBody').querySelectorAll('[data-tr]').forEach(btn => {
     btn.onclick = () => {
       const id = btn.dataset.tr;
@@ -3164,7 +3221,7 @@ function renderSettingsTab(){
     for (const c of 'ABCD'){ if (!used.has(c)){ id = c; break; } }
     if (!id) return;
     const palette = ['#e5484d','#3e63dd','#2e9e5b','#c07b00'];
-    cfg.teams.push({ id, name:'队伍' + id, color: palette[cfg.teams.length % 4], spawn:'' });
+    cfg.teams.push({ id, name:'队伍' + id, color: palette[cfg.teams.length % 4], spawn:'', players:[] });
     saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
   };
   /* 手动改站名：回车或失焦时提交（commitStation）。已加入房间时经 saveCfg 标脏，
@@ -3254,6 +3311,8 @@ function openSheet(cellId){
     + '<button class="qbtn" data-d="-60">-1分</button>'
     + '<button class="qbtn" data-d="60">+1分</button>'
     + '<button class="qbtn" data-d="0">此刻</button></div>'
+    + '<div class="secTitle">玩家（谁来拍 / 谁参与的；名单在设置页维护）</div>'
+    + '<div class="playerRow" id="playerRow"></div>'
     + '<div class="secTitle">占领（对应规则3：拍完立刻发群，再在这里登记发送时间）</div>'
     + '<div class="capBtns">' + store.config.teams.map(t =>
         '<button class="capBtn" data-cap="' + t.id + '" style="background:' + t.color + '">'
@@ -3272,6 +3331,7 @@ function openSheet(cellId){
       inp.value = toLocalInputValue((cur == null ? Date.now() : cur) + Number(b.dataset.d) * 1000);
     };
   });
+  renderSheetPlayers();
   sheet.querySelectorAll('[data-cap]').forEach(b => {
     b.onclick = () => {
       const at = parseOpTime();
@@ -3279,8 +3339,9 @@ function openSheet(cellId){
       const team = b.dataset.cap;
       const r2 = validateCapture(cellId, team, at);
       if (!r2.ok){ toast(r2.msg); return; }
-      addEvent({ type:'capture', cell: cellId, team, at });
-      toast('已记录：' + teamOf(team).name + ' 占领 ' + store.config.stations[cellId]);
+      const player = sheetPlayer(team);
+      addEvent({ type:'capture', cell: cellId, team, at, player, by: store.recorder || '' });
+      toast('已记录：' + teamOf(team).name + (player ? ' ' + player : '') + ' 占领 ' + store.config.stations[cellId]);
     };
   });
   qs('#cellUndoBtn').onclick = () => {
@@ -3292,6 +3353,40 @@ function openSheet(cellId){
   sheet.classList.remove('hidden');
   qs('#sheetMask').classList.remove('hidden');
   updateSheetLive();
+}
+/* ---------- 弹层里的玩家选择：每队一个下拉（名单 + 未指定 + 新建），默认记住该队上次选的人 ---------- */
+function renderSheetPlayers(){
+  const row = qs('#playerRow');
+  if (!row) return;
+  const lp = (runtime.lastPlayer = runtime.lastPlayer || {});   // 队伍 id → 上次选的队员（仅本次会话）
+  row.innerHTML = store.config.teams.map(t => {
+    const roster = t.players || [];
+    let sel = lp[t.id] && roster.includes(lp[t.id]) ? lp[t.id] : (roster.length === 1 ? roster[0] : '');
+    return '<select data-psel="' + t.id + '" style="border-color:' + t.color + '">'
+      + '<option value="">' + esc(t.name) + ' · 未指定</option>'
+      + roster.map(p => '<option value="' + esc(p) + '"' + (p === sel ? ' selected' : '') + '>' + esc(t.name) + ' · ' + esc(p) + '</option>').join('')
+      + '<option value="__new">' + esc(t.name) + ' · ＋ 新玩家…</option>'
+      + '</select>';
+  }).join('');
+  row.querySelectorAll('[data-psel]').forEach(s => {
+    s.onchange = () => {
+      const t = teamOf(s.dataset.psel);
+      if (s.value !== '__new'){ lp[t.id] = s.value; return; }
+      const name = (prompt(t.name + ' 的新玩家名字（会加入设置页的队员名单）：') || '').trim();
+      if (!name){ renderSheetPlayers(); return; }
+      if (!t.players) t.players = [];
+      if (!t.players.includes(name)) t.players.push(name);
+      saveCfg();
+      lp[t.id] = name;
+      renderSheetPlayers();
+    };
+  });
+}
+/* 取某队在弹层里选中的玩家；'' = 未指定（不会写进事件的名字字段） */
+function sheetPlayer(teamId){
+  const s = qs('#playerRow [data-psel="' + teamId + '"]');
+  const v = s ? s.value : '';
+  return v && v !== '__new' ? v : '';
 }
 function closeSheet(){
   runtime.sheetCell = null;
@@ -3408,8 +3503,9 @@ function updateSheetLive(){
         if (at == null){ toast('时间格式不正确'); return; }
         const r2 = validateLock(cellId, t.id, at);
         if (!r2.ok){ toast(r2.msg); return; }
-        addEvent({ type:'lock', cell: cellId, team: t.id, at });
-        toast('已锁定：' + store.config.stations[cellId] + ' → ' + t.name + '永久站');
+        const player = sheetPlayer(t.id);
+        addEvent({ type:'lock', cell: cellId, team: t.id, at, player, by: store.recorder || '' });
+        toast('已锁定：' + store.config.stations[cellId] + ' → ' + t.name + (player ? ' ' + player : '') + '永久站');
       };
     }
   }
