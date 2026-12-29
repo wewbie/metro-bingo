@@ -1182,8 +1182,14 @@ async function syncNow(manual){
   if (syncBusy) return;
   syncBusy = true;
   setSyncStatus('busy');
+  const roomKey = s.endpoint + '|' + s.room;
   try{
     const remote = await syncGet();
+    /* 等待网络期间退出/切换了房间：丢弃本次结果，免得把旧房间的战况写回本机 */
+    if (roomKey !== store.sync.endpoint + '|' + store.sync.room){
+      setSyncStatus(store.sync.endpoint && store.sync.room ? 'ok' : 'off');
+      return;
+    }
     /* 本地事件传副本：mergeDocs 会重排 seq，无变化时不应改动本地 */
     const merged = mergeDocs(
       { epoch: store.epoch || 0, config: store.config,
@@ -3416,14 +3422,31 @@ function closeSheet(){
 
 /* ---------- 云同步弹层：主界面「加入房间」按钮打开 ---------- */
 /* 退出房间（清掉端点/房间名）；同步栏「退出」与弹层「退出房间」共用 */
+/* 退出/切换房间时清掉本机的房间战况：事件清空、配置回默认（epoch 归 0——重新加入原房间时
+   以云端世代为准，不会反过来把房间清空）。本机身份 store.me 与设备号保留 */
+function resetLocalGame(){
+  store.events = [];
+  store.epoch = 0;
+  store.seq = 0;
+  store.uidSeq = 0;
+  store.config = DEFAULT_CONFIG();
+  runtime.alertShownFor = null;
+  runtime.endDismissedSig = null;
+  runtime.lastConflictCount = null;
+  runtime.syncDirty = false;
+  runtime.syncEverPushed = false;
+  save();
+  afterEventsChange();
+  if (runtime.tab === 'settings' || runtime.tab === 'records' || runtime.tab === 'status') renderTab();
+}
 function leaveSyncRoom(){
-  if (!confirm('退出房间？将停止云同步（本地数据不受影响）')) return;
+  if (!confirm('退出房间？将清空本机战报并恢复默认配置（云端数据和其他设备不受影响）')) return;
   store.sync.endpoint = '';
   store.sync.room = '';
-  save();
+  resetLocalGame();
   renderSyncStatus();
   renderSyncSheet();
-  toast('已退出房间');
+  toast('已退出房间，本机已恢复默认配置');
 }
 function syncSheetHtml(){
   const s = store.sync || {};
@@ -3451,9 +3474,15 @@ function syncSheetHtml(){
 function bindSyncSheet(){
   qs('#sheetClose').onclick = closeSheet;
   qs('#syncSaveBtn').onclick = () => {
-    store.sync.endpoint = qs('#syncEndpoint').value.trim();
-    store.sync.room = qs('#syncRoom').value.trim();
-    if (!store.sync.endpoint || !store.sync.room){ toast('端点和房间名都要填'); return; }
+    const ep = qs('#syncEndpoint').value.trim(), room = qs('#syncRoom').value.trim();
+    if (!ep || !room){ toast('端点和房间名都要填'); return; }
+    const was = inRoom() ? store.sync.endpoint + '|' + store.sync.room : '';
+    const switched = was && was !== ep + '|' + room;
+    if (switched && store.events.length
+        && !confirm('切换到别的房间？将清空本机战报并恢复默认配置（云端数据不受影响）')) return;
+    store.sync.endpoint = ep;
+    store.sync.room = room;
+    if (switched) resetLocalGame();
     save(); renderSyncStatus(); renderSyncSheet();
     toast('已加入房间，正在同步…');
     syncNow(true);
