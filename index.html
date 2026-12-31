@@ -243,21 +243,21 @@ textarea{width:100%;min-height:110px;font-size:12px;font-family:monospace;resize
   <section id="boardWrap" data-disp="board">
     <div id="dispBar">
       <div class="seg" id="dispSeg">
-        <button data-disp="board" class="on">棋盘</button>
-        <button data-disp="map">地铁线网图</button>
+        <button data-disp="board" class="on" data-en="Board">棋盘</button>
+        <button data-disp="map" data-en="Metro map">地铁线网图</button>
       </div>
     </div>
     <div id="board"></div>
     <div id="mapWrap" class="hidden"></div>
-    <div id="emptyHint" class="hidden">尚未录入占领 — 点击任意格子开始记录</div>
+    <div id="emptyHint" class="hidden" data-en="No captures yet — tap any cell to start recording">尚未录入占领 — 点击任意格子开始记录</div>
   </section>
 
   <section id="belowBoard">
     <div id="viewBar">
       <div class="seg" id="viewSeg">
-        <button data-view="normal" class="on">常规</button>
-        <button data-view="chance">我方机会</button>
-        <button data-view="threat">对方威胁</button>
+        <button data-view="normal" class="on" data-en="Normal">常规</button>
+        <button data-view="chance" data-en="My chances">我方机会</button>
+        <button data-view="threat" data-en="Rival threats">对方威胁</button>
       </div>
       <select id="perspSel" class="hidden"></select>
     </div>
@@ -268,16 +268,16 @@ textarea{width:100%;min-height:110px;font-size:12px;font-family:monospace;resize
     </div>
     <div id="syncBar">
       <span id="syncBarStatus" class="muted">☁️ 云同步未加入房间</span>
-      <button class="btn" id="barSyncNow">立即同步</button>
-      <button class="btn" id="barSyncLeave">退出</button>
-      <button class="btn primary" id="barSyncJoin">加入房间</button>
+      <button class="btn" id="barSyncNow" data-en="Sync now">立即同步</button>
+      <button class="btn" id="barSyncLeave" data-en="Leave">退出</button>
+      <button class="btn primary" id="barSyncJoin" data-en="Join room">加入房间</button>
     </div>
   </section>
 
   <nav id="tabs">
-    <button data-tab="status" class="on">战况详情</button>
-    <button data-tab="records">操作记录</button>
-    <button data-tab="settings">设置</button>
+    <button data-tab="status" class="on" data-en="Status">战况详情</button>
+    <button data-tab="records" data-en="Log">操作记录</button>
+    <button data-tab="settings" data-en="Settings">设置</button>
   </nav>
   <main id="tabBody"></main>
 </div>
@@ -287,9 +287,9 @@ textarea{width:100%;min-height:110px;font-size:12px;font-family:monospace;resize
 
 <div id="alertModal" class="modalMask hidden">
   <div class="modal" style="text-align:center">
-    <h2>⏰ 已占满 20 格！</h2>
+    <h2 data-en="⏰ 20 cells captured!">⏰ 已占满 20 格！</h2>
     <p id="alertBody" style="font-size:15px"></p>
-    <div class="modalBtns"><button class="btn primary" id="alertOk">知道了</button></div>
+    <div class="modalBtns"><button class="btn primary" id="alertOk" data-en="Got it">知道了</button></div>
   </div>
 </div>
 
@@ -310,8 +310,8 @@ const DEFAULT_STATIONS = [
 ];
 const DEFAULT_CONFIG = () => ({
   teams: [
-    { id:'A', name:'红队', color:'#e5484d', spawn:'', players:[] },   // players = 旧版队员名单（已弃用，仅为兼容保留）
-    { id:'B', name:'蓝队', color:'#3e63dd', spawn:'', players:[] },
+    { id:'A', name:T('红队','Red'), color:'#e5484d', spawn:'', players:[] },   // players = 旧版队员名单（已弃用，仅为兼容保留）
+    { id:'B', name:T('蓝队','Blue'), color:'#3e63dd', spawn:'', players:[] },
   ],
   stations: DEFAULT_STATIONS.slice(),   // 25 个站名，id = 行*5+列
   protectMin: 20, lockCdMin: 30,
@@ -319,6 +319,19 @@ const DEFAULT_CONFIG = () => ({
   lineWinsDuringCountdown: true,        // 倒计时期间连线仍判胜（见 PLAN 2.1）
 });
 
+/* ================= 多语言段：T(中文, English, ...参数) ================= */
+/* 界面语言只存本机（store.lang，随导出/导入不走云同步的 config）；LANG 是逻辑段可直接读的副本。
+   只翻译界面文案：站名、队名、玩家名等用户数据原样显示，英文模式下站名仍是中文。
+   占位符 {0} {1} … 按后面的参数顺序替换。 */
+let LANG = 'zh';                      // 'zh' = 简体中文（默认） / 'en' = English
+const isEn = () => LANG === 'en';
+function T(zh, en){
+  const s = isEn() ? en : zh;
+  return arguments.length > 2 ? s.replace(/\{(\d+)\}/g, (m, i) => arguments[Number(i) + 2]) : s;
+}
+const PHASE_NAMES = () => isEn()
+  ? { ready:'Not started', playing:'In progress', countdown:'Settlement countdown', ended:'Ended' }
+  : { ready:'未开始', playing:'进行中', countdown:'结算倒计时', ended:'已结束' };
 /* 12 条线：5 行 + 5 列 + 2 对角 */
 const LINES = (() => {
   const L = [];
@@ -329,6 +342,7 @@ const LINES = (() => {
   return L;
 })();
 function lineName(li){
+  if (isEn()) return li < 5 ? 'Row ' + (li+1) : li < 10 ? 'Column ' + (li-4) : (li === 10 ? 'Diagonal ↘' : 'Diagonal ↗');
   if (li < 5) return '第' + (li+1) + '行';
   if (li < 10) return '第' + (li-4) + '列';
   return li === 10 ? '对角线↘' : '对角线↗';
@@ -342,7 +356,7 @@ function fmtTime(ts){
 }
 function fmtDate(ts){
   const d = new Date(ts);
-  return (d.getMonth()+1) + '月' + d.getDate() + '日 ' + fmtTime(ts);
+  return isEn() ? (d.getMonth()+1) + '/' + d.getDate() + ' ' + fmtTime(ts) : (d.getMonth()+1) + '月' + d.getDate() + '日 ' + fmtTime(ts);
 }
 function fmtDur(ms){
   if (ms == null || ms < 0) ms = 0;
@@ -478,35 +492,33 @@ function judge(st, config, now){
 function canCapture(st, config, cellId, teamId, at){
   const j = judge(st, config, at);
   if (j.phase === 'ended'){
-    if (st.endedByTime && at > st.countdownEnd) return { ok:false, msg:'已过结算时间，不能录入' };
-    return { ok:false, msg:'游戏已结束' };
+    if (st.endedByTime && at > st.countdownEnd) return { ok:false, msg:T('已过结算时间，不能录入', 'Past the settlement time — no more entries') };
+    return { ok:false, msg:T('游戏已结束', 'Game over') };
   }
   const c = st.cells[cellId];
-  if (c.permanent) return { ok:false, msg:'「' + c.name + '」已被永久锁定，不能被抢' };
-  if (c.owner === teamId) return { ok:false, msg:'已是该队站点，重拍不刷新保护期' };
+  if (c.permanent) return { ok:false, msg:T('「{0}」已被永久锁定，不能被抢', '{0} is permanently locked and can\'t be taken', c.name) };
+  if (c.owner === teamId) return { ok:false, msg:T('已是该队站点，重拍不刷新保护期', 'Already owned by this team — re-capturing does not renew the protection period') };
   if (st.voidLock && st.voidLock[cellId] && at < st.voidLock[cellId]){
-    return { ok:false, msg:'「' + c.name + '」因争议作废，封锁中，还需 '
-      + fmtDur(st.voidLock[cellId] - at) + ' 才能占领' };
+    return { ok:false, msg:T('「{0}」因争议作废，封锁中，还需 {1} 才能占领', '{0} is locked after a dispute — {1} left before it can be captured', c.name, fmtDur(st.voidLock[cellId] - at)) };
   }
   if (c.owner != null && at < c.since + config.protectMin * 60000){
     const other = config.teams.find(t => t.id === c.owner);
-    return { ok:false, msg:'对方（' + (other ? other.name : c.owner) + '）保护期内，还需 '
-      + fmtDur(c.since + config.protectMin * 60000 - at) + ' 才能抢' };
+    return { ok:false, msg:T('对方（{0}）保护期内，还需 {1} 才能抢', 'Protected by {0} — {1} left before it can be taken', other ? other.name : c.owner, fmtDur(c.since + config.protectMin * 60000 - at)) };
   }
   return { ok:true };
 }
 function canLock(st, config, cellId, teamId, at){
   const j = judge(st, config, at);
   if (j.phase === 'ended'){
-    if (st.endedByTime && at > st.countdownEnd) return { ok:false, msg:'已过结算时间，不能录入' };
-    return { ok:false, msg:'游戏已结束' };
+    if (st.endedByTime && at > st.countdownEnd) return { ok:false, msg:T('已过结算时间，不能录入', 'Past the settlement time — no more entries') };
+    return { ok:false, msg:T('游戏已结束', 'Game over') };
   }
   const c = st.cells[cellId];
-  if (c.owner == null) return { ok:false, msg:'该站尚未被占领，先占领才能锁定' };
-  if (c.owner !== teamId) return { ok:false, msg:'只能锁定己方已占有的站点' };
-  if (c.permanent) return { ok:false, msg:'该站已经是永久站' };
+  if (c.owner == null) return { ok:false, msg:T('该站尚未被占领，先占领才能锁定', 'Not captured yet — capture it before locking') };
+  if (c.owner !== teamId) return { ok:false, msg:T('只能锁定己方已占有的站点', 'You can only lock stations your own team owns') };
+  if (c.permanent) return { ok:false, msg:T('该站已经是永久站', 'Already a permanent station') };
   const cd = st.teamCd[teamId];
-  if (cd && at < cd) return { ok:false, msg:'锁定冷却中，还需 ' + fmtDur(cd - at) };
+  if (cd && at < cd) return { ok:false, msg:T('锁定冷却中，还需 {0}', 'Lock on cooldown — {0} left', fmtDur(cd - at)) };
   return { ok:true };
 }
 
@@ -893,6 +905,8 @@ function fixStore(o){
   o.me.name = typeof o.me.name === 'string' ? o.me.name : '';
   o.me.team = typeof o.me.team === 'string' ? o.me.team : '';
   if (!o.me.name && typeof o.recorder === 'string') o.me.name = o.recorder;
+  o.lang = o.lang === 'en' ? 'en' : 'zh';   // 界面语言（只存本机，不同步）
+  LANG = o.lang;
   o.config.protectMin      = o.config.protectMin      ?? 20;
   o.config.lockCdMin       = o.config.lockCdMin       ?? 30;
   o.config.endTriggerCells = o.config.endTriggerCells ?? 20;
@@ -936,9 +950,9 @@ function teamExists(id){ return store.config.teams.some(t => t.id === id); }
 /* 登记某队操作前的校验：返回 null = 可以；否则返回拒绝原因。未入房时不限制 */
 function opGuard(teamId){
   if (!inRoom()) return null;
-  if (!teamExists(store.me.team)) return '请先在设置页选择你的队伍';
-  if (store.me.team !== teamId) return '你只能登记本队（' + teamOf(store.me.team).name + '）的操作';
-  if (!store.me.name) return '请先在设置页填写你的名字';
+  if (!teamExists(store.me.team)) return T('请先在设置页选择你的队伍', 'Choose your team in Settings first');
+  if (store.me.team !== teamId) return T('你只能登记本队（{0}）的操作', 'You can only record actions for your own team ({0})', teamOf(store.me.team).name);
+  if (!store.me.name) return T('请先在设置页填写你的名字', 'Enter your name in Settings first');
   return null;
 }
 /* 入房且身份齐全：弹层里只显示本队的操作按钮 */
@@ -972,12 +986,12 @@ function cellHasLive(cellId){
 }
 function undoTail(){
   const live = liveEvents();
-  if (!live.length){ toast('没有可撤销的记录'); return; }
+  if (!live.length){ toast(T('没有可撤销的记录', 'Nothing to undo')); return; }
   const target = live.reduce((m,e) => (e.seq > m.seq ? e : m), live[0]);
   const g = opGuard(target.team);
   if (g){ toast(g); return; }   // 只能撤销本队的操作
   addEvent({ type:'undo', target: target.uid, at: Date.now() });
-  toast('已撤销最后一条记录');
+  toast(T('已撤销最后一条记录', 'Undid the last record'));
 }
 function undoCellLast(cellId){
   const un = undoneTargets();
@@ -1033,15 +1047,15 @@ function ghFileName(room){
 }
 function parseEndpoint(u){
   u = String(u || '').trim();
-  if (!u) throw new Error('端点为空');
+  if (!u) throw new Error(T('端点为空', 'Endpoint is empty'));
   if (u.startsWith('lc://')){
     const m = u.slice(5).match(/^([^@]+)@([^@]+)@(.+)$/);
-    if (!m) throw new Error('LeanCloud 端点格式：lc://AppID@AppKey@API域名');
+    if (!m) throw new Error(T('LeanCloud 端点格式：lc://AppID@AppKey@API域名', 'LeanCloud endpoint format: lc://AppID@AppKey@APIhost'));
     return { kind:'lc', id:m[1], key:m[2], base:m[3].replace(/\/+$/,'') };
   }
   if (u.startsWith('gh://')){
     const m = u.slice(5).match(/^([^@]+)@([^@]+)$/);
-    if (!m) throw new Error('GitHub 端点格式：gh://token@gistId');
+    if (!m) throw new Error(T('GitHub 端点格式：gh://token@gistId', 'GitHub endpoint format: gh://token@gistId'));
     return { kind:'gh', token:m[1], gist:m[2] };
   }
   return { kind:'rest', base: u.replace(/\/+$/,'') };
@@ -1083,9 +1097,9 @@ async function syncGet(){
   if (ep.kind === 'gh'){
     const r = await fetchJson('https://api.github.com/gists/' + encodeURIComponent(ep.gist)
       + '?t=' + Date.now(), { headers: ghHeaders(ep) });
-    if (r.status === 404) throw new Error('Gist 不存在，检查 gh://token@gistId');
-    if (r.status === 401) throw new Error('GitHub token 无效（401）');
-    if (r.status === 403) throw new Error('GitHub 限流或 token 无 gist 权限（403）');
+    if (r.status === 404) throw new Error(T('Gist 不存在，检查 gh://token@gistId', 'Gist not found — check gh://token@gistId'));
+    if (r.status === 401) throw new Error(T('GitHub token 无效（401）', 'Invalid GitHub token (401)'));
+    if (r.status === 403) throw new Error(T('GitHub 限流或 token 无 gist 权限（403）', 'GitHub rate limit, or the token lacks gist permission (403)'));
     if (!r.ok) throw new Error('GitHub GET ' + r.status);
     const f = r.json && r.json.files && r.json.files[ghFileName(roomName)];
     if (!f || !f.content) return { rev:0, doc:null };
@@ -1120,7 +1134,7 @@ async function syncPut(remote, doc){
     const r = await fetchJson('https://api.github.com/gists/' + encodeURIComponent(ep.gist),
       { method:'PATCH', headers: ghHeaders(ep),
         body: JSON.stringify({ files: { [ghFileName(roomName)]: { content } } }) });
-    if (r.status === 403) throw new Error('GitHub 限流或 token 无 gist 权限（403）');
+    if (r.status === 403) throw new Error(T('GitHub 限流或 token 无 gist 权限（403）', 'GitHub rate limit, or the token lacks gist permission (403)'));
     if (!r.ok) throw new Error('GitHub PUT ' + r.status);
     return;
   }
@@ -1143,13 +1157,13 @@ function setSyncStatus(st, err){
 }
 function syncStatusText(){
   const s = store.sync || {};
-  if (!s.endpoint || !s.room) return '未启用';
+  if (!s.endpoint || !s.room) return T('未启用', 'Off');
   const st = runtime.syncStatus || 'off';
-  if (st === 'busy') return '同步中…';
-  if (st === 'err') return '失败：' + (runtime.syncErr || '未知错误') + '（将自动重试）';
-  if (st === 'ok') return '正常 · 上次成功 ' + fmtTime(runtime.syncLastOk || Date.now())
-    + (s.readOnly ? ' · 只读观战' : '');
-  return '等待首次同步…';
+  if (st === 'busy') return T('同步中…', 'Syncing…');
+  if (st === 'err') return T('失败：{0}（将自动重试）', 'Failed: {0} (retries automatically)', runtime.syncErr || T('未知错误', 'unknown error'));
+  if (st === 'ok') return T('正常 · 上次成功 ', 'OK · last synced ') + fmtTime(runtime.syncLastOk || Date.now())
+    + (s.readOnly ? T(' · 只读观战', ' · read-only') : '');
+  return T('等待首次同步…', 'Waiting for the first sync…');
 }
 function renderSyncStatus(){
   const s = store.sync || {};
@@ -1161,12 +1175,12 @@ function renderSyncStatus(){
       dot.classList.remove('hidden');
       dot.className = 'syncDot ' + (runtime.syncStatus === 'err' ? 'err'
         : runtime.syncStatus === 'busy' ? 'busy' : 'ok');
-      dot.title = '云同步：' + syncStatusText();
+      dot.title = T('云同步：', 'Cloud sync: ') + syncStatusText();
     }
   }
   /* 主界面同步栏 */
   const barTxt = qs('#syncBarStatus');
-  if (barTxt) barTxt.textContent = on ? '☁️ ' + syncStatusText() : '☁️ 云同步未加入房间';
+  if (barTxt) barTxt.textContent = on ? '☁️ ' + syncStatusText() : T('☁️ 云同步未加入房间', '☁️ Cloud sync — not in a room');
   const barNow = qs('#barSyncNow'), barJoin = qs('#barSyncJoin'), barLeave = qs('#barSyncLeave');
   if (barNow) barNow.classList.toggle('hidden', !on);
   if (barJoin) barJoin.classList.toggle('hidden', on);
@@ -1178,7 +1192,7 @@ function renderSyncStatus(){
 let syncBusy = false;
 async function syncNow(manual){
   const s = store.sync;
-  if (!s || !s.endpoint || !s.room){ if (manual) toast('请先在设置里填写端点与房间名'); return; }
+  if (!s || !s.endpoint || !s.room){ if (manual) toast(T('请先填写端点与房间名', 'Enter the endpoint and room name in “Join room” first')); return; }
   if (syncBusy) return;
   syncBusy = true;
   setSyncStatus('busy');
@@ -1202,11 +1216,10 @@ async function syncNow(manual){
     const curKey = store.events.map(e => e.uid).join('|');
     const newKey = merged.events.map(e => e.uid).join('|');
     if (newKey !== curKey){ store.events = merged.events; changed = true; }
-    if (merged.dropped.length && manual) toast('丢弃了 ' + merged.dropped.length + ' 条非法远端记录', true);
+    if (merged.dropped.length && manual) toast(T('丢弃了 {0} 条非法远端记录', 'Dropped {0} invalid remote record(s)', merged.dropped.length), true);
     /* 冲突作废：自动同步也提示（数量变化时），手动同步总是提示 */
     if (merged.conflicts && (manual || merged.conflicts !== (runtime.lastConflictCount || 0))){
-      toast(merged.conflicts + ' 条同一站的争议占领已双双作废，该站封锁 '
-        + (store.config.voidLockMin ?? 20) + ' 分钟', true);
+      toast(T('{0} 条同一站的争议占领已双双作废，该站封锁 {1} 分钟', '{0} disputed captures of the same station were voided — the station is locked for {1} min', merged.conflicts, store.config.voidLockMin ?? 20), true);
     }
     runtime.lastConflictCount = merged.conflicts;
     if (changed){
@@ -1222,7 +1235,7 @@ async function syncNow(manual){
     setSyncStatus('ok');
   }catch(err){
     setSyncStatus('err', err);
-    if (manual) toast('同步失败：' + (err && err.message || err), true);
+    if (manual) toast(T('同步失败：', 'Sync failed: ') + (err && err.message || err), true);
   } finally {
     syncBusy = false;
   }
@@ -1285,14 +1298,14 @@ function refresh(){
 function renderHeader(st, j, now){
   qs('#clock').textContent = fmtTime(now);
   const chip = qs('#phaseChip');
-  const names = { ready:'未开始', playing:'进行中', countdown:'结算倒计时', ended:'已结束' };
+  const names = PHASE_NAMES();
   chip.textContent = names[j.phase] || j.phase;
   chip.className = 'chip ' + j.phase;
   const bar = qs('#cdBar');
   if (j.phase === 'countdown'){
     bar.classList.remove('hidden');
     const remain = st.countdownEnd - now;
-    qs('#cdText').textContent = '结算倒计时 ' + fmtDur(remain) + ' · ' + fmtTime(st.countdownEnd) + ' 截止';
+    qs('#cdText').textContent = T('结算倒计时 {0} · {1} 截止', 'Settlement countdown {0} · ends at {1}', fmtDur(remain), fmtTime(st.countdownEnd));
     const total = store.config.endTimerMin * 60000;
     qs('#cdFill').style.width = Math.max(0, Math.min(100, remain / total * 100)) + '%';
   } else {
@@ -1308,23 +1321,23 @@ function renderTeams(st, j, now){
     const li = lineInfo(st.cells, t.id);
     let prog;
     if (j.phase === 'ended'){
-      prog = j.winner === t.id ? '🏆 获胜' : (j.tie ? '平局' : '—');
+      prog = j.winner === t.id ? T('🏆 获胜', '🏆 Winner') : (j.tie ? T('平局', 'Draw') : '—');
     } else if (j.phase === 'ready'){
-      prog = '未开始';
+      prog = PHASE_NAMES().ready;
     } else if (li.live === 0){
-      prog = '距连线：无可用线';
+      prog = T('距连线：无可用线', 'To bingo: no open line');
     } else {
-      prog = '距连线 ' + li.best + '/5' + (li.need < 5 ? '（差' + li.need + '格）' : '');
+      prog = T('距连线 {0}/5', 'To bingo {0}/5', li.best) + (li.need < 5 ? T('（差{0}格）', ' ({0} to go)', li.need) : '');
     }
     const cd = st.teamCd[t.id];
     const cdOk = !cd || now >= cd;
     const cdTxt = j.phase === 'ended' ? '' :
-      '锁定技能：' + (cdOk ? '可用' : 'CD ' + fmtDur(cd - now));
+      T('锁定技能：', 'Lock: ') + (cdOk ? T('可用', 'ready') : 'CD ' + fmtDur(cd - now));
     return '<div class="teamCard">'
       + '<div class="tRow">'
       + '<span class="tDot" style="background:' + t.color + '"></span>'
       + '<span class="tName">' + esc(t.name) + '</span>'
-      + '<span class="tStats">' + prog + '<br>占领 ' + owned + ' · 永久 ' + perm + '</span>'
+      + '<span class="tStats">' + prog + '<br>' + T('占领 {0} · 永久 {1}', '{0} owned · {1} permanent', owned, perm) + '</span>'
       + '</div>'
       + (cdTxt ? '<div class="tCd' + (cdOk ? ' ok' : '') + '">' + cdTxt + '</div>' : '')
       + '</div>';
@@ -1363,7 +1376,7 @@ function renderBoard(st, j, now){
     } else if (team && c.since != null && now < c.since + cfg.protectMin * 60000){
       inner += '<div class="cd">' + fmtDur(c.since + cfg.protectMin * 60000 - now) + '</div>';
     } else if (!team && st.voidLock && st.voidLock[c.id] > now){
-      inner += '<div class="cd">🚫封锁 ' + fmtDur(st.voidLock[c.id] - now) + '</div>';
+      inner += '<div class="cd">' + T('🚫封锁 ', '🚫 ') + fmtDur(st.voidLock[c.id] - now) + '</div>';
     }
     if (chance.has(c.id)) cls += ' hl-chance';
     if (threat.has(c.id)) cls += ' hl-threat';
@@ -1375,8 +1388,8 @@ function renderBoard(st, j, now){
 function renderProgress(st, j){
   const target = store.config.endTriggerCells;
   qs('#progFill').style.width = Math.min(100, st.capturedCount / target * 100) + '%';
-  qs('#progText').textContent = '已占 ' + st.capturedCount + '/' + target
-    + (j.phase === 'countdown' ? ' · 结算倒计时中' : '');
+  qs('#progText').textContent = T('已占 {0}/{1}', '{0}/{1} captured', st.capturedCount, target)
+    + (j.phase === 'countdown' ? T(' · 结算倒计时中', ' · settlement countdown') : '');
 }
 
 /* ---------- 视图开关与视角 ---------- */
@@ -1402,8 +1415,8 @@ function updateViewBar(){
     legend.classList.remove('hidden');
     const t = teamOf(runtime.perspective);
     legend.textContent = runtime.view === 'chance'
-      ? '绿框闪烁：' + t.name + '再占 1 格即连线的站点'
-      : '红框闪烁：其他队伍再占 1 格即连线的站点';
+      ? T('绿框闪烁：{0}再占 1 格即连线的站点', 'Pulsing green: stations where {0} is 1 capture from a line', t.name)
+      : T('红框闪烁：其他队伍再占 1 格即连线的站点', 'Pulsing red: stations where another team is 1 capture from a line');
   } else {
     legend.classList.add('hidden');
   }
@@ -1415,9 +1428,8 @@ function handleCountdownAlert(j, st){
   if (j.phase !== 'countdown'){ modal.classList.add('hidden'); return; }
   if (runtime.alertShownFor === st.countdownEnd) return;
   runtime.alertShownFor = st.countdownEnd;
-  qs('#alertBody').textContent = '已占满 ' + store.config.endTriggerCells + ' 格，'
-    + store.config.endTimerMin + ' 分钟后（' + fmtTime(st.countdownEnd) + '）结算。'
-    + (store.config.lineWinsDuringCountdown ? '倒计时期间连成一线仍可立即获胜。' : '');
+  qs('#alertBody').textContent = T('已占满 {0} 格，{1} 分钟后（{2}）结算。', '{0} cells captured — settlement in {1} min (at {2}). ', store.config.endTriggerCells, store.config.endTimerMin, fmtTime(st.countdownEnd))
+    + (store.config.lineWinsDuringCountdown ? T('倒计时期间连成一线仍可立即获胜。', 'Completing a line during the countdown still wins immediately.') : '');
   modal.classList.remove('hidden');
 }
 
@@ -1436,7 +1448,7 @@ function handleEndOverlay(j, st, now){
     ov.classList.add('hidden');
   };
   qs('#endAgainBtn').onclick = () => {
-    if (confirm('清空战报，重新开局？（队伍与站名设置保留）')){
+    if (confirm(T('清空战报，重新开局？（队伍与站名设置保留）', 'Clear the log and start a new game? (Teams and stations are kept)'))){
       clearGame(); refresh(); renderTab();
     }
   };
@@ -1444,42 +1456,41 @@ function handleEndOverlay(j, st, now){
 function endReasonText(j){
   if (j.reason === 'line'){
     const t = teamOf(j.winner);
-    return t.name + '连成一线获胜（' + lineName(j.lineIndex) + '：'
-      + j.line.map(id => store.config.stations[id]).join('→') + '）';
+    return T('{0}连成一线获胜（{1}：{2}）', '{0} wins with a completed line ({1}: {2})', t.name, lineName(j.lineIndex), j.line.map(id => store.config.stations[id]).join(' → '));
   }
-  if (j.tie) return '结算平局：占领数、永久数、最后占领时间全部相同';
+  if (j.tie) return T('结算平局：占领数、永久数、最后占领时间全部相同', 'Settlement draw: owned count, permanent count and last capture time are all identical');
   const w = j.sorted[0], l = j.sorted[j.sorted.length - 1];
-  let basis = w.owned !== l.owned ? '占领数' : (w.perm !== l.perm ? '永久数' : '最后占领时间（晚者判负）');
-  return teamOf(j.winner).name + '结算获胜（按' + basis + '判定）';
+  let basis = w.owned !== l.owned ? T('占领数', 'owned count') : (w.perm !== l.perm ? T('永久数', 'permanent count') : T('最后占领时间（晚者判负）', 'last capture time (later loses)'));
+  return T('{0}结算获胜（按{1}判定）', '{0} wins on settlement (by {1})', teamOf(j.winner).name, basis);
 }
 function endModalHtml(j, st, now){
   let html = '';
   if (j.winner){
     const t = teamOf(j.winner);
-    html += '<div class="winName" style="color:' + t.color + '">🏆 ' + esc(t.name) + ' 胜</div>';
+    html += '<div class="winName" style="color:' + t.color + '">🏆 ' + esc(T('{0} 胜', '{0} wins', t.name)) + '</div>';
   } else {
-    html += '<div class="winName draw">🤝 平局</div>';
+    html += '<div class="winName draw">🤝 ' + T('平局', 'Draw') + '</div>';
   }
-  html += '<p class="muted" style="text-align:center;margin:6px 0 0">结束于 ' + fmtDate(j.endedAt || now) + '</p>';
+  html += '<p class="muted" style="text-align:center;margin:6px 0 0">' + T('结束于 ', 'Ended at ') + fmtDate(j.endedAt || now) + '</p>';
   if (j.reason === 'line'){
-    html += '<div class="card" style="box-shadow:none;margin-top:12px"><b>判定依据：先连成一线</b>'
-      + '<p style="margin:8px 0 0">' + lineName(j.lineIndex) + '：'
+    html += '<div class="card" style="box-shadow:none;margin-top:12px"><b>' + T('判定依据：先连成一线', 'Basis: first to complete a line') + '</b>'
+      + '<p style="margin:8px 0 0">' + lineName(j.lineIndex) + T('：', ': ')
       + j.line.map(id => esc(store.config.stations[id])).join(' → ') + '</p></div>';
   } else {
-    html += '<div class="card" style="box-shadow:none;margin-top:12px"><b>判定依据：时间到，按表结算</b>'
+    html += '<div class="card" style="box-shadow:none;margin-top:12px"><b>' + T('判定依据：时间到，按表结算', 'Basis: time is up — settled on the table') + '</b>'
       + '<div class="endStats">' + j.sorted.map(s =>
-        '<div class="es"><div class="v">' + s.owned + '</div><div class="k">' + esc(s.name) + ' 占领</div></div>').join('')
-      + '<div class="es"><div class="v">→</div><div class="k">先比占领</div></div></div>'
+        '<div class="es"><div class="v">' + s.owned + '</div><div class="k">' + esc(T('{0} 占领', '{0} owned', s.name)) + '</div></div>').join('')
+      + '<div class="es"><div class="v">→</div><div class="k">' + T('先比占领', 'Owned first') + '</div></div></div>'
       + '<div class="endStats">' + j.sorted.map(s =>
-        '<div class="es"><div class="v">' + s.perm + '</div><div class="k">' + esc(s.name) + ' 永久</div></div>').join('')
-      + '<div class="es"><div class="v">→</div><div class="k">再比永久</div></div></div>'
-      + '<p class="muted" style="margin:8px 0 0">最后占领：'
+        '<div class="es"><div class="v">' + s.perm + '</div><div class="k">' + esc(T('{0} 永久', '{0} permanent', s.name)) + '</div></div>').join('')
+      + '<div class="es"><div class="v">→</div><div class="k">' + T('再比永久', 'Then permanent') + '</div></div></div>'
+      + '<p class="muted" style="margin:8px 0 0">' + T('最后占领：', 'Last capture: ')
       + j.sorted.map(s => esc(s.name) + ' ' + (s.lastAt > 0 ? fmtTime(s.lastAt) : '—')).join(' · ')
-      + '（晚者判负）</p></div>';
+      + T('（晚者判负）', ' (later loses)') + '</p></div>';
   }
   html += '<p class="muted" style="text-align:center;margin-top:10px">' + esc(endReasonText(j)) + '</p>';
-  html += '<div class="modalBtns"><button class="btn" id="endLookBtn">回看棋盘</button>'
-    + '<button class="btn primary" id="endAgainBtn">再来一局</button></div>';
+  html += '<div class="modalBtns"><button class="btn" id="endLookBtn">' + T('回看棋盘', 'View board') + '</button>'
+    + '<button class="btn primary" id="endAgainBtn">' + T('再来一局', 'Play again') + '</button></div>';
   return html;
 }
 </script>
@@ -2679,13 +2690,13 @@ function buildMetroMap(){
   const legend = '<div class="mapLegend">'
     + MAP_NET.lines.map((l, i) => lineUsed.has(i) ? '<span><i style="background:' + l[1] + '"></i>' + esc(l[0]) + '</span>' : '').join('')
     + '</div>';
-  qs('#mapWrap').innerHTML = '<div class="mapHead"><span>北京地铁 · 线网示意图</span>'
+  qs('#mapWrap').innerHTML = '<div class="mapHead"><span>' + T('北京地铁 · 线网示意图', 'Beijing Metro · Network map') + '</span>'
     + '<span class="mapCtrls">'
-    + '<button type="button" id="mapZoomOut" title="缩小">－</button>'
-    + '<button type="button" id="mapZoomIn" title="放大">＋</button>'
-    + '<button type="button" id="mapZoomReset" title="复位">⟲</button>'
+    + '<button type="button" id="mapZoomOut" title="' + T('缩小', 'Zoom out') + '">－</button>'
+    + '<button type="button" id="mapZoomIn" title="' + T('放大', 'Zoom in') + '">＋</button>'
+    + '<button type="button" id="mapZoomReset" title="' + T('复位', 'Reset view') + '">⟲</button>'
     + '</span></div>' + s + '<div class="mapTip" id="mapTip"></div>' + legend
-    + '<div class="mapNote">拖动平移 · 滚轮/双指缩放 · 双击放大 · 圆圈颜色=归属 · 呼吸外圈=保护期 · 点击站点可登记占领 · 站名不在线网内的格子在地图上无标记</div>';
+    + '<div class="mapNote">' + T('拖动平移 · 滚轮/双指缩放 · 双击放大 · 圆圈颜色=归属 · 呼吸外圈=保护期 · 点击站点可登记占领 · 站名不在线网内的格子在地图上无标记', 'Drag to pan · scroll / pinch to zoom · double-tap to zoom in · dot color = owner · pulsing ring = protection period · tap a station to record a capture · cells whose station is not on the map have no marker') + '</div>';
   bindMapZoom();
 }
 
@@ -2711,7 +2722,7 @@ function renderMetroMap(st, j, now){
     g += '<circle cx="' + x + '" cy="' + y + '" r="5.8" fill="' + (team ? team.color : 'var(--card)')
       + '" stroke="' + (team ? team.color : 'var(--sub)') + '" stroke-width="' + (c.permanent ? 3.4 : 2.2) + '"/>';
     if (c.permanent){
-      g += '<text x="' + x + '" y="' + (y + 2.4) + '" font-size="6.4" font-weight="700" fill="#fff" text-anchor="middle">锁</text>';
+      g += '<text x="' + x + '" y="' + (y + 2.4) + '" font-size="6.4" font-weight="700" fill="#fff" text-anchor="middle">' + T('锁', 'L') + '</text>';
     }
     // 站名标注：沿用数据里的方位（l/m/r + t/m/b）
     const code = MAP_LABEL[name] || 'mb';
@@ -2805,7 +2816,7 @@ let mapTipTimer = 0;
 function mapTipShow(){
   const el = document.getElementById('mapTip');
   if (!el) return;
-  el.textContent = '已是全线网视图 · 先放大（＋ / 滚轮 / 双指）再拖动平移';
+  el.textContent = T('已是全线网视图 · 先放大（＋ / 滚轮 / 双指）再拖动平移', 'Already showing the whole network — zoom in (＋ / scroll / pinch) before panning');
   el.classList.add('show');
   clearTimeout(mapTipTimer);
   mapTipTimer = setTimeout(() => el.classList.remove('show'), 1800);
@@ -2948,43 +2959,43 @@ function bindMapZoom(){
 function buildStatusText(){
   const st = runtime.st, j = runtime.j, now = Date.now();
   const cfg = store.config;
-  const phaseName = { ready:'未开始', playing:'进行中', countdown:'结算倒计时', ended:'已结束' };
-  const L = ['🚇 北京地铁Bingo · ' + fmtDate(now)];
-  L.push('阶段：' + phaseName[j.phase] + '（已占 ' + st.capturedCount + '/' + cfg.endTriggerCells + '）');
+  const phaseName = PHASE_NAMES();
+  const L = [T('🚇 北京地铁Bingo · ', '🚇 Beijing Metro Bingo · ') + fmtDate(now)];
+  L.push(T('阶段：{0}（已占 {1}/{2}）', 'Phase: {0} ({1}/{2} captured)', phaseName[j.phase], st.capturedCount, cfg.endTriggerCells));
   for (const t of cfg.teams){
     const owned = st.cells.reduce((n,c) => n + (c.owner === t.id ? 1 : 0), 0);
     const perm  = st.cells.reduce((n,c) => n + (c.owner === t.id && c.permanent ? 1 : 0), 0);
     const li = lineInfo(st.cells, t.id);
     const cd = st.teamCd[t.id];
-    let s = t.name + '：占领' + owned + ' · 永久' + perm + ' · '
-      + (li.live === 0 ? '无可用线' : '距连线差' + li.need + '格');
-    if (cd && now < cd) s += ' · 锁定CD ' + fmtDur(cd - now);
-    if (t.spawn) s += ' · 出生点：' + t.spawn;
+    let s = T('{0}：占领{1} · 永久{2} · ', '{0}: owned {1} · permanent {2} · ', t.name, owned, perm)
+      + (li.live === 0 ? T('无可用线', 'no open line') : T('距连线差{0}格', '{0} to a line', li.need));
+    if (cd && now < cd) s += T(' · 锁定CD ', ' · lock CD ') + fmtDur(cd - now);
+    if (t.spawn) s += T(' · 出生点：', ' · Spawn: ') + t.spawn;
     L.push(s);
   }
   if (j.phase === 'countdown'){
-    L.push('结算倒计时 ' + fmtDur(st.countdownEnd - now) + '（' + fmtTime(st.countdownEnd) + ' 截止）');
+    L.push(T('结算倒计时 {0}（{1} 截止）', 'Settlement countdown {0} (ends at {1})', fmtDur(st.countdownEnd - now), fmtTime(st.countdownEnd)));
   }
-  if (j.phase === 'ended') L.push('游戏结束：' + endReasonText(j));
+  if (j.phase === 'ended') L.push(T('游戏结束：', 'Game over: ') + endReasonText(j));
   return L.join('\n');
 }
 
 function renderStatusTab(){
   const st = runtime.st;
-  let html = '<div class="card"><h3>战况文本</h3>'
-    + '<button class="btn primary" id="copyStatusBtn">复制战况（可直接粘到微信群）</button></div>';
+  let html = '<div class="card"><h3>' + T('战况文本', 'Status text') + '</h3>'
+    + '<button class="btn primary" id="copyStatusBtn">' + T('复制战况（可直接粘到微信群）', 'Copy status (paste it into the group chat)') + '</button></div>';
 
-  html += '<div class="card"><h3>各队占用</h3>' + store.config.teams.map(t => {
+  html += '<div class="card"><h3>' + T('各队占用', 'Stations by team') + '</h3>' + store.config.teams.map(t => {
     const ids = st.cells.filter(c => c.owner === t.id).map(c => c.id);
     const chips = ids.length
       ? '<div class="chipTags">' + ids.map(id =>
           '<span class="miniChip" style="background:' + t.color + '">'
           + esc(store.config.stations[id]) + (st.cells[id].permanent ? '🔒' : '') + '</span>').join('') + '</div>'
-      : '<span class="muted">尚无占领</span>';
-    return '<div style="margin-bottom:8px"><b style="color:' + t.color + '">' + esc(t.name) + '</b>（' + ids.length + '格）' + chips + '</div>';
+      : '<span class="muted">' + T('尚无占领', 'No captures yet') + '</span>';
+    return '<div style="margin-bottom:8px"><b style="color:' + t.color + '">' + esc(t.name) + '</b>' + T('（{0}格）', ' ({0})', ids.length) + chips + '</div>';
   }).join('') + '</div>';
 
-  html += '<div class="card"><h3>12 条线</h3>' + LINES.map((line, li) =>
+  html += '<div class="card"><h3>' + T('12 条线', '12 lines') + '</h3>' + LINES.map((line, li) =>
     '<div class="lineRow"><span class="lname">' + lineName(li) + '</span>'
     + line.map(id => {
         const o = st.cells[id].owner;
@@ -2994,12 +3005,12 @@ function renderStatusTab(){
           + '>' + (t ? esc(t.name.slice(0,1)) : '') + '</span>';
       }).join('')
     + '</div>').join('')
-    + '<div class="muted">圆圈=归属（队名首字），外圈加粗=永久锁定</div></div>';
+    + '<div class="muted">' + T('圆圈=归属（队名首字），外圈加粗=永久锁定', 'Dots = owner (team initial); thick ring = permanently locked') + '</div></div>';
 
   qs('#tabBody').innerHTML = html;
   qs('#copyStatusBtn').onclick = async () => {
     const ok = await copyText(buildStatusText());
-    toast(ok ? '已复制，去群里粘贴吧' : '复制失败，请手动选择文本', true);
+    toast(ok ? T('已复制，去群里粘贴吧', 'Copied — paste it into the group chat') : T('复制失败，请手动选择文本', 'Copy failed — please select the text manually'), true);
   };
 }
 
@@ -3007,25 +3018,24 @@ function renderStatusTab(){
 function renderRecordsTab(){
   const live = liveEvents();
   const tombCount = store.events.length - live.length;   // 墓碑数 = 已撤销条数
-  let html = '<div class="card"><h3>操作记录（' + live.length + ' 条'
-    + (tombCount ? '，已撤销 ' + tombCount + ' 条' : '') + '）</h3>';
+  let html = '<div class="card"><h3>' + T('操作记录（{0} 条{1}）', 'Log ({0} entries{1})', live.length, tombCount ? T('，已撤销 {0} 条', ', {0} undone', tombCount) : '') + '</h3>';
   if (!live.length){
-    html += '<div class="muted">暂无记录。点击棋盘上的格子即可登记占领。</div>';
+    html += '<div class="muted">' + T('暂无记录。点击棋盘上的格子即可登记占领。', 'No records yet. Tap a cell on the board to record a capture.') + '</div>';
   } else {
     const tail = live.reduce((m,e) => (e.seq > m.seq ? e : m), live[0]);
-    html += '<button class="btn danger" id="undoTailBtn">撤销最后一条（#' + tail.seq + '）</button><div style="height:8px"></div>';
+    html += '<button class="btn danger" id="undoTailBtn">' + T('撤销最后一条（#{0}）', 'Undo last (#{0})', tail.seq) + '</button><div style="height:8px"></div>';
     html += [...live].sort((a,b) => b.seq - a.seq).map(e => {
       const t = teamOf(e.team);
       /* player = 做这件事的玩家（本机身份的名字快照）。旧记录可能没有 player；by 只存在于旧版（记录人）记录 */
-      const who = ('player' in e) ? (e.player ? esc(e.player) : '<span class="muted">未指定</span>') : null;
-      const by = e.by ? ' · 记录 ' + esc(e.by) : '';
+      const who = ('player' in e) ? (e.player ? esc(e.player) : '<span class="muted">' + T('未指定', 'Not set') + '</span>') : null;
+      const by = e.by ? T(' · 记录 ', ' · by ') + esc(e.by) : '';
       return '<div class="recItem"><span class="rseq">#' + e.seq + '</span>'
         + '<span>' + (e.type === 'capture' ? '📸' : '🔒') + '</span>'
         + '<span style="color:' + t.color + ';font-weight:600">' + esc(t.name) + '</span>'
         + (who != null ? '<span class="rplayer">' + who + '</span>' : '')
-        + '<span>' + (e.type === 'capture' ? '占领' : '锁定') + esc(store.config.stations[e.cell]) + '</span>'
+        + '<span>' + (e.type === 'capture' ? T('占领', 'captured ') : T('锁定', 'locked ')) + esc(store.config.stations[e.cell]) + '</span>'
         + '<span class="rtime">' + fmtTime(e.at) + by + '</span>'
-        + (e === tail ? '<button class="undoBtn" data-undo="1">撤销</button>' : '')
+        + (e === tail ? '<button class="undoBtn" data-undo="1">' + T('撤销', 'Undo') + '</button>' : '')
         + '</div>';
     }).join('');
   }
@@ -3134,7 +3144,7 @@ function shuffleStations(){
   const picked = pickStations(a.length);
   for (let i = 0; i < a.length; i++) a[i] = picked[i];
   saveCfg(); refresh(); renderSettingsTab();
-  toast('已从全线网随机抽取 ' + a.length + ' 个站点 🎲');
+  toast(T('已从全线网随机抽取 {0} 个站点 🎲', 'Picked {0} stations at random from the whole network 🎲', a.length));
 }
 
 /* 提交某一格的站名改动。返回是否成功；失败时把输入框还原 */
@@ -3142,14 +3152,14 @@ function commitStation(i, value, inp){
   const cfg = store.config;
   const name = String(value || '').trim();
   const fail = msg => { if (inp) inp.value = cfg.stations[i]; toast(msg, true); };
-  if (!name){ fail('站名不能为空'); return false; }
-  if (cfg.stations.some((n, k) => k !== i && n === name)){ fail('「' + name + '」已在棋盘上，不能重复'); return false; }
+  if (!name){ fail(T('站名不能为空', 'Station name can\'t be empty')); return false; }
+  if (cfg.stations.some((n, k) => k !== i && n === name)){ fail(T('「{0}」已在棋盘上，不能重复', '“{0}” is already on the board', name)); return false; }
   if (cfg.stations[i] === name) return true;
   cfg.stations[i] = name;
   saveCfg();                         // 刷新 updatedAt + 置 syncDirty → 云端
   refresh();                         // 棋盘、地图标记、详情全部重算
   if (inp) inp.value = name;
-  toast(MAP_POS[name] ? '已改为「' + name + '」' : '已改为「' + name + '」（线网图上没有此站，地图上不显示标记）', !MAP_POS[name]);
+  toast(MAP_POS[name] ? T('已改为「{0}」', 'Changed to “{0}”', name) : T('已改为「{0}」（线网图上没有此站，地图上不显示标记）', 'Changed to “{0}” (not on the network map — no marker is shown)', name), !MAP_POS[name]);
   return true;
 }
 
@@ -3159,51 +3169,56 @@ function renderSettingsTab(){
     '<div class="setRow"><label>' + label + '</label>'
     + '<input type="number" min="1" data-param="' + key + '" value="' + cfg[key] + '"></div>';
 
-  let html = '<div class="card"><h3>规则参数</h3>'
-    + numRow('protectMin', '保护期（分钟，期内不能被抢）')
-    + numRow('lockCdMin', '锁定CD（分钟）')
-    + numRow('endTriggerCells', '触发结算的占领格数')
-    + numRow('endTimerMin', '结算倒计时（分钟）')
-    + numRow('voidLockMin', '争议站封锁（分钟，两队互抢作废后该站不可占领）')
-    + '<div class="setRow"><label>倒计时期间连线仍判胜</label>'
+  let html = '<div class="card"><h3>语言 / Language</h3>'
+    + '<div class="setRow"><label>' + T('界面语言（站名保持中文）', 'Interface language (station names stay in Chinese)') + '</label>'
+    + '<select id="langSel"><option value="zh"' + (isEn() ? '' : ' selected') + '>简体中文</option>'
+    + '<option value="en"' + (isEn() ? ' selected' : '') + '>English</option></select></div>'
+    + '<div class="card"><h3>' + T('规则参数', 'Rule parameters') + '</h3>'
+    + numRow('protectMin', T('保护期（分钟，期内不能被抢）', 'Protection period (min; can\'t be taken meanwhile)'))
+    + numRow('lockCdMin', T('锁定CD（分钟）', 'Lock cooldown (min)'))
+    + numRow('endTriggerCells', T('触发结算的占领格数', 'Captured cells that trigger settlement'))
+    + numRow('endTimerMin', T('结算倒计时（分钟）', 'Settlement countdown (min)'))
+    + numRow('voidLockMin', T('争议站封锁（分钟，两队互抢作废后该站不可占领）', 'Dispute lock (min; a station can\'t be captured after a clash is voided)'))
+    + '<div class="setRow"><label>' + T('倒计时期间连线仍判胜', 'A line still wins during the countdown') + '</label>'
     + '<input type="checkbox" id="cfgLineWin" ' + (cfg.lineWinsDuringCountdown ? 'checked' : '') + '></div>'
-    + '<div class="muted">修改立即生效并自动保存；校验一律以填入的操作时间为准。</div></div>';
+    + '<div class="muted">' + T('修改立即生效并自动保存；校验一律以填入的操作时间为准。', 'Changes apply immediately and are saved automatically; validation always uses the entered action time.') + '</div></div>';
 
-  html += '<div class="card"><h3>队伍</h3>' + cfg.teams.map(t =>
+  html += '<div class="card"><h3>' + T('队伍', 'Teams') + '</h3>' + cfg.teams.map(t =>
     '<div class="setRow">'
     + '<input type="color" data-tc="' + t.id + '" value="' + t.color + '">'
-    + '<input type="text" data-tn="' + t.id + '" value="' + esc(t.name) + '" placeholder="队名">'
-    + '<input type="text" data-ts="' + t.id + '" value="' + esc(t.spawn || '') + '" placeholder="出生点（备注）">'
-    + (cfg.teams.length > 2 ? '<button class="btn danger" data-tr="' + t.id + '">删</button>' : '')
+    + '<input type="text" data-tn="' + t.id + '" value="' + esc(t.name) + '" placeholder="' + T('队名', 'Team name') + '">'
+    + '<input type="text" data-ts="' + t.id + '" value="' + esc(t.spawn || '') + '" placeholder="' + T('出生点（备注）', 'Spawn point (note)') + '">'
+    + (cfg.teams.length > 2 ? '<button class="btn danger" data-tr="' + t.id + '">' + T('删', 'Delete') + '</button>' : '')
     + '</div>').join('')
-    + (cfg.teams.length < 4 ? '<button class="btn" id="addTeamBtn">＋ 添加队伍</button>' : '')
-    + '<div class="secTitle">我的身份（本机）</div>'
-    + '<div class="setRow"><input type="text" id="meName" value="' + esc(store.me.name) + '" placeholder="你的名字，如：小王">'
-    + '<select id="meTeam"><option value="">未加入队伍</option>' + cfg.teams.map(t =>
+    + (cfg.teams.length < 4 ? '<button class="btn" id="addTeamBtn">' + T('＋ 添加队伍', '＋ Add team') + '</button>' : '')
+    + '<div class="secTitle">' + T('我的身份（本机）', 'My identity (this device)') + '</div>'
+    + '<div class="setRow"><input type="text" id="meName" value="' + esc(store.me.name) + '" placeholder="' + T('你的名字，如：小王', 'Your name, e.g. Alex') + '">'
+    + '<select id="meTeam"><option value="">' + T('未加入队伍', 'No team') + '</option>' + cfg.teams.map(t =>
         '<option value="' + t.id + '"' + (t.id === store.me.team ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></div>'
-    + '<div class="muted">加入房间后，只能登记本队的占领/锁定，战报里记的是你的名字。只保存在本机；改名或换队不影响已有记录。</div>'
+    + '<div class="muted">' + T('加入房间后，只能登记本队的占领/锁定，战报里记的是你的名字。只保存在本机；改名或换队不影响已有记录。', 'Once you join a room you can only record captures/locks for your own team, and the log shows your name. Stored on this device only; renaming or switching teams does not affect existing records.') + '</div>'
     + '</div>';
 
-  html += '<div class="card"><h3>站名（左上=西北，右下=东南）</h3>'
-    + '<div class="setRow"><button class="btn primary" id="shuffleBtn">🎲 随机抽取 25 站</button>'
-    + '<span class="muted">按离市中心的距离加权随机抽 25 站（越远越难抽到）；仅限开局前使用。也可直接改下方单个站名（回车或点别处保存，自动同步到云端）</span></div>'
+  html += '<div class="card"><h3>' + T('站名（左上=西北，右下=东南）', 'Stations (top-left = NW, bottom-right = SE)') + '</h3>'
+    + '<div class="setRow"><button class="btn primary" id="shuffleBtn">' + T('🎲 随机抽取 25 站', '🎲 Pick 25 random stations') + '</button>'
+    + '<span class="muted">' + T('按离市中心的距离加权随机抽 25 站（越远越难抽到）；仅限开局前使用。也可直接改下方单个站名（回车或点别处保存，自动同步到云端）', 'Pick 25 stations at random, weighted by distance from the city center (farther = rarer); before the game only. You can also edit individual station names below (Enter or click elsewhere to save; synced to the cloud automatically).') + '</span></div>'
     + '<div class="grid25">'
     + cfg.stations.map((n, i) => '<input data-st="' + i + '" value="' + esc(n) + '">').join('')
     + '</div></div>';
 
-  html += '<div class="card"><h3>数据</h3>'
-    + '<div class="setRow"><button class="btn danger" id="resetGameBtn">开局 / 清空战报</button>'
-    + '<button class="btn danger" id="resetCfgBtn">恢复默认配置</button></div>'
-    + '<div class="secTitle">导出 / 导入（换设备或裁判交接）</div>'
-    + '<textarea id="ioArea" placeholder="点「导出」后复制这里的内容；导入前把 JSON 粘进来"></textarea>'
-    + '<div class="setRow"><button class="btn" id="exportBtn">导出</button>'
-    + '<button class="btn" id="copyJsonBtn">复制JSON</button>'
-    + '<button class="btn primary" id="importBtn">导入</button></div>'
-    + '<button class="btn" id="testBtn">运行逻辑自测</button></div>';
+  html += '<div class="card"><h3>' + T('数据', 'Data') + '</h3>'
+    + '<div class="setRow"><button class="btn danger" id="resetGameBtn">' + T('开局 / 清空战报', 'New game / clear log') + '</button>'
+    + '<button class="btn danger" id="resetCfgBtn">' + T('恢复默认配置', 'Restore default settings') + '</button></div>'
+    + '<div class="secTitle">' + T('导出 / 导入（换设备或裁判交接）', 'Export / import (new device or handover)') + '</div>'
+    + '<textarea id="ioArea" placeholder="' + T('点「导出」后复制这里的内容；导入前把 JSON 粘进来', 'After Export, copy from here; to import, paste the JSON here first') + '"></textarea>'
+    + '<div class="setRow"><button class="btn" id="exportBtn">' + T('导出', 'Export') + '</button>'
+    + '<button class="btn" id="copyJsonBtn">' + T('复制JSON', 'Copy JSON') + '</button>'
+    + '<button class="btn primary" id="importBtn">' + T('导入', 'Import') + '</button></div>'
+    + '<button class="btn" id="testBtn">' + T('运行逻辑自测', 'Run self-tests') + '</button></div>';
 
   qs('#tabBody').innerHTML = html;
 
   /* --- 绑定 --- */
+  qs('#langSel').onchange = e => { store.lang = e.target.value; LANG = store.lang; save(); applyLang(); };
   qs('#tabBody').querySelectorAll('[data-param]').forEach(inp => {
     inp.onchange = () => {
       const v = parseInt(inp.value, 10);
@@ -3248,10 +3263,10 @@ function renderSettingsTab(){
     btn.onclick = () => {
       const id = btn.dataset.tr;
       if (store.events.some(e => e.team === id)){
-        toast('该队已有战报记录，请先「清空战报」再删队', true); return;
+        toast(T('该队已有战报记录，请先「清空战报」再删队', 'This team has records — clear the log before deleting it'), true); return;
       }
       const t = teamOf(id);
-      if (!confirm('删除 ' + t.name + '？')) return;
+      if (!confirm(T('删除 {0}？', 'Delete {0}?', t.name))) return;
       cfg.teams = cfg.teams.filter(x => x.id !== id);
       saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
     };
@@ -3263,7 +3278,7 @@ function renderSettingsTab(){
     for (const c of 'ABCD'){ if (!used.has(c)){ id = c; break; } }
     if (!id) return;
     const palette = ['#e5484d','#3e63dd','#2e9e5b','#c07b00'];
-    cfg.teams.push({ id, name:'队伍' + id, color: palette[cfg.teams.length % 4], spawn:'', players:[] });
+    cfg.teams.push({ id, name:T('队伍', 'Team') + id, color: palette[cfg.teams.length % 4], spawn:'', players:[] });
     saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
   };
   /* 手动改站名：回车或失焦时提交（commitStation）。已加入房间时经 saveCfg 标脏，
@@ -3274,18 +3289,18 @@ function renderSettingsTab(){
   });
   qs('#shuffleBtn').onclick = () => {
     if (store.events.length){
-      toast('对局中打乱会让已有记录错位 —— 请先「开局 / 清空战报」再打乱', true); return;
+      toast(T('对局中打乱会让已有记录错位 —— 请先「开局 / 清空战报」再打乱', 'Shuffling mid-game would misalign existing records — start a new game first'), true); return;
     }
-    if (!confirm('按距离加权从北京地铁全线网随机抽取 25 个站（市中心附近概率高，远郊概率很低）？')) return;
+    if (!confirm(T('按距离加权从北京地铁全线网随机抽取 25 个站（市中心附近概率高，远郊概率很低）？', 'Pick 25 stations at random from the whole Beijing Metro network, weighted by distance from the city center (likely near the center, unlikely far out)?'))) return;
     shuffleStations();
   };
   qs('#resetGameBtn').onclick = () => {
-    if (!confirm('清空所有战报并重新开局？（队伍与站名设置保留）')) return;
+    if (!confirm(T('清空所有战报并重新开局？（队伍与站名设置保留）', 'Clear all records and start a new game? (Teams and stations are kept)'))) return;
     clearGame(); refresh(); renderTab();
-    toast('已开局，祝好运！');
+    toast(T('已开局，祝好运！', 'New game started — good luck!'));
   };
   qs('#resetCfgBtn').onclick = () => {
-    if (!confirm('恢复默认站点与配置？（当前战报将保留）')) return;
+    if (!confirm(T('恢复默认站点与配置？（当前战报将保留）', 'Restore default stations and settings? (Current records are kept)'))) return;
     store.config = DEFAULT_CONFIG();
     runtime.perspective = null;
     saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
@@ -3293,26 +3308,27 @@ function renderSettingsTab(){
   qs('#exportBtn').onclick = () => {
     qs('#ioArea').value = JSON.stringify(store);
     qs('#ioArea').select();
-    toast('已导出到文本框，全选复制即可');
+    toast(T('已导出到文本框，全选复制即可', 'Exported to the text box — copy it from there'));
   };
   qs('#copyJsonBtn').onclick = async () => {
     const s = qs('#ioArea').value || JSON.stringify(store);
     const ok = await copyText(s);
-    toast(ok ? '已复制 JSON' : '复制失败，请手动选择文本');
+    toast(ok ? T('已复制 JSON', 'JSON copied') : T('复制失败，请手动选择文本', 'Copy failed — please select the text manually'));
   };
   qs('#importBtn').onclick = () => {
     const text = qs('#ioArea').value.trim();
-    if (!text){ toast('请先把 JSON 粘到文本框'); return; }
+    if (!text){ toast(T('请先把 JSON 粘到文本框', 'Paste the JSON into the text box first')); return; }
     let o;
-    try{ o = JSON.parse(text); }catch(e){ toast('JSON 解析失败'); return; }
+    try{ o = JSON.parse(text); }catch(e){ toast(T('JSON 解析失败', 'Invalid JSON')); return; }
     if (!o || !o.config || !Array.isArray(o.config.stations)
       || o.config.stations.length !== 25 || !Array.isArray(o.events)){
-      toast('数据结构不符合要求'); return;
+      toast(T('数据结构不符合要求', 'The data does not match the expected structure')); return;
     }
-    if (!confirm('导入将覆盖当前所有数据，确认？')) return;
+    if (!confirm(T('导入将覆盖当前所有数据，确认？', 'Importing replaces all current data — continue?'))) return;
     const backup = { config: store.config, events: store.events, seq: store.seq };
     qs('#ioArea').value = JSON.stringify(backup);
     const fixed = fixStore(o);
+    LANG = store.lang;   // 界面语言是本机设置，不随导入的数据
     store.config = fixed.config;
     store.events = fixed.events;
     store.seq = fixed.seq;
@@ -3321,11 +3337,11 @@ function renderSettingsTab(){
     runtime.alertShownFor = null;
     runtime.endDismissedSig = null;
     saveCfg(); renderSettingsTab(); renderPerspSel(); updateViewBar(); refresh();
-    toast('导入成功（原数据已备份到文本框）');
+    toast(T('导入成功（原数据已备份到文本框）', 'Imported (previous data backed up to the text box)'));
   };
   qs('#testBtn').onclick = () => {
     const r = runSelfTests();
-    toast('逻辑自测：' + r.pass + ' 通过，' + r.fail + ' 失败（详情见控制台）', true);
+    toast(T('逻辑自测：{0} 通过，{1} 失败（详情见控制台）', 'Self-tests: {0} passed, {1} failed (details in the console)', r.pass, r.fail), true);
   };
 }
 
@@ -3344,25 +3360,25 @@ function openSheet(cellId){
   const name = store.config.stations[cellId];
   const r = Math.floor(cellId / 5) + 1, c = cellId % 5 + 1;
   let html = '<div class="grab"></div>'
-    + '<h2>' + esc(name) + ' <span class="coord">第' + r + '行 · 第' + c + '列</span>'
+    + '<h2>' + esc(name) + ' <span class="coord">' + T('第{0}行 · 第{1}列', 'Row {0} · Column {1}', r, c) + '</span>'
     + '<button class="qbtn" id="sheetClose" style="margin-left:auto">✕</button></h2>'
     + '<div id="sheetStatus"></div>'
-    + '<div class="secTitle">操作时间（默认此刻，可改；所有推算以填入时间为准）</div>'
+    + '<div class="secTitle">' + T('操作时间（默认此刻，可改；所有推算以填入时间为准）', 'Action time (defaults to now; everything is computed from the time entered here)') + '</div>'
     + '<div class="opTimeRow"><input type="datetime-local" id="opTime" step="1">'
-    + '<button class="qbtn" data-d="-300">-5分</button>'
-    + '<button class="qbtn" data-d="-60">-1分</button>'
-    + '<button class="qbtn" data-d="60">+1分</button>'
-    + '<button class="qbtn" data-d="0">此刻</button></div>'
-    + '<div class="secTitle">玩家（谁拍的；名字和队伍在设置页「我的身份」里填）</div>'
+    + '<button class="qbtn" data-d="-300">' + T('-5分', '-5m') + '</button>'
+    + '<button class="qbtn" data-d="-60">' + T('-1分', '-1m') + '</button>'
+    + '<button class="qbtn" data-d="60">' + T('+1分', '+1m') + '</button>'
+    + '<button class="qbtn" data-d="0">' + T('此刻', 'Now') + '</button></div>'
+    + '<div class="secTitle">' + T('玩家（谁拍的；名字和队伍在设置页「我的身份」里填）', 'Player (who took the photo; set the name and team in Settings under “My identity”)') + '</div>'
     + '<div id="playerRow">' + playerRowHtml() + '</div>'
-    + '<div class="secTitle">占领（对应规则3：拍完立刻发群，再在这里登记发送时间）</div>'
+    + '<div class="secTitle">' + T('占领（对应规则3：拍完立刻发群，再在这里登记发送时间）', 'Capture (Rule 3: post to the group right after taking the photo, then record the send time here)') + '</div>'
     + '<div class="capBtns">' + (lockedToMyTeam() ? [teamOf(store.me.team)] : store.config.teams).map(t =>
         '<button class="capBtn" data-cap="' + t.id + '" style="background:' + t.color + '">'
-        + esc(t.name) + ' 占领</button>').join('') + '</div>'
-    + '<div class="secTitle">锁定为永久（对应规则5：≥2名队友合影后可用）</div>'
+        + esc(t.name) + T(' 占领', ' Capture') + '</button>').join('') + '</div>'
+    + '<div class="secTitle">' + T('锁定为永久（对应规则5：≥2名队友合影后可用）', 'Lock permanently (Rule 5: available after a group photo with ≥2 teammates)') + '</div>'
     + '<div class="lockBtns" id="lockBtns"></div>'
-    + '<div class="secTitle">回退（裁判判罚有争议时用）</div>'
-    + '<button class="btn danger" id="cellUndoBtn">撤销此格最近一次操作</button>';
+    + '<div class="secTitle">' + T('回退（裁判判罚有争议时用）', 'Rollback (for disputed referee calls)') + '</div>'
+    + '<button class="btn danger" id="cellUndoBtn">' + T('撤销此格最近一次操作', 'Undo the last action on this cell') + '</button>';
   const sheet = qs('#sheet');
   sheet.innerHTML = html;
   const inp = qs('#opTime');
@@ -3376,7 +3392,7 @@ function openSheet(cellId){
   sheet.querySelectorAll('[data-cap]').forEach(b => {
     b.onclick = () => {
       const at = parseOpTime();
-      if (at == null){ toast('时间格式不正确'); return; }
+      if (at == null){ toast(T('时间格式不正确', 'Invalid time format')); return; }
       const team = b.dataset.cap;
       const g = opGuard(team);
       if (g){ toast(g, true); return; }
@@ -3384,13 +3400,13 @@ function openSheet(cellId){
       if (!r2.ok){ toast(r2.msg); return; }
       const player = store.me.name;
       addEvent({ type:'capture', cell: cellId, team, at, player });
-      toast('已记录：' + teamOf(team).name + (player ? ' ' + player : '') + ' 占领 ' + store.config.stations[cellId]);
+      toast(T('已记录：{0}{1} 占领 {2}', 'Recorded: {0}{1} captured {2}', teamOf(team).name, player ? ' ' + player : '', store.config.stations[cellId]));
     };
   });
   qs('#cellUndoBtn').onclick = () => {
     const r = undoCellLast(cellId);
-    if (r === true) toast('已撤销该格最近一次操作');
-    else toast(typeof r === 'string' ? r : '该格没有可撤销的操作');
+    if (r === true) toast(T('已撤销该格最近一次操作', 'Undid the last action on this cell'));
+    else toast(typeof r === 'string' ? r : T('该格没有可撤销的操作', 'Nothing to undo on this cell'));
   };
   qs('#sheetClose').onclick = closeSheet;
   qs('#sheetMask').onclick = closeSheet;
@@ -3405,13 +3421,13 @@ function playerRowHtml(){
     return '<div><b>' + esc(store.me.name) + '</b> · <span style="color:' + t.color + ';font-weight:600">' + esc(t.name) + '</span></div>';
   }
   if (inRoom()){
-    const msg = teamExists(store.me.team) ? '请先在设置页填写你的名字，再登记操作'
-      : '请先在设置页「我的身份」里选择队伍，再登记操作（只能登记本队的操作）';
+    const msg = teamExists(store.me.team) ? T('请先在设置页填写你的名字，再登记操作', 'Enter your name in Settings before recording actions')
+      : T('请先在设置页「我的身份」里选择队伍，再登记操作（只能登记本队的操作）', 'Choose your team in Settings under “My identity” before recording (you can only record for your own team)');
     return '<div class="muted">' + msg + '</div>';
   }
   return store.me.name
-    ? '<div><b>' + esc(store.me.name) + '</b> <span class="muted">（未加入房间，不限队伍）</span></div>'
-    : '<div class="muted">未指定玩家（在设置页「我的身份」里填名字）</div>';
+    ? '<div><b>' + esc(store.me.name) + '</b> <span class="muted">' + T('（未加入房间，不限队伍）', '(not in a room — any team allowed)') + '</span></div>'
+    : '<div class="muted">' + T('未指定玩家（在设置页「我的身份」里填名字）', 'No player set (enter a name in Settings under “My identity”)') + '</div>'; 
 }
 function closeSheet(){
   runtime.sheetCell = null;
@@ -3440,51 +3456,49 @@ function resetLocalGame(){
   if (runtime.tab === 'settings' || runtime.tab === 'records' || runtime.tab === 'status') renderTab();
 }
 function leaveSyncRoom(){
-  if (!confirm('退出房间？将清空本机战报并恢复默认配置（云端数据和其他设备不受影响）')) return;
+  if (!confirm(T('退出房间？将清空本机战报并恢复默认配置（云端数据和其他设备不受影响）', 'Leave the room? Local records will be cleared and settings reset (cloud data and other devices are unaffected)'))) return;
   store.sync.endpoint = '';
   store.sync.room = '';
   resetLocalGame();
   renderSyncStatus();
   renderSyncSheet();
-  toast('已退出房间，本机已恢复默认配置');
+  toast(T('已退出房间，本机已恢复默认配置', 'Left the room — this device is back to default settings'));
 }
 function syncSheetHtml(){
   const s = store.sync || {};
   const on = !!(s.endpoint && s.room);
   return '<div class="grab"></div>'
-    + '<h2>☁️ 云同步 <button class="qbtn" id="sheetClose" style="margin-left:auto">✕</button></h2>'
-    + '<div class="setRow"><label>端点</label>'
+    + '<h2>☁️ ' + T('云同步', 'Cloud sync') + ' <button class="qbtn" id="sheetClose" style="margin-left:auto">✕</button></h2>'
+    + '<div class="setRow"><label>' + T('端点', 'Endpoint') + '</label>'
     + '<input type="text" id="syncEndpoint" value="' + esc(s.endpoint) + '" '
-    + 'placeholder="gh://token@gistId 或 lc://AppID@AppKey@域名"></div>'
-    + '<div class="setRow"><label>房间名</label>'
-    + '<input type="text" id="syncRoom" value="' + esc(s.room) + '" placeholder="如 bingo-0517"></div>'
-    + '<div class="setRow"><label>只读观战（只拉取，不推送）</label>'
+    + 'placeholder="' + T('gh://token@gistId 或 lc://AppID@AppKey@域名', 'gh://token@gistId or lc://AppID@AppKey@host') + '"></div>'
+    + '<div class="setRow"><label>' + T('房间名', 'Room name') + '</label>'
+    + '<input type="text" id="syncRoom" value="' + esc(s.room) + '" placeholder="' + T('如 bingo-0517', 'e.g. bingo-0517') + '"></div>'
+    + '<div class="setRow"><label>' + T('只读观战（只拉取，不推送）', 'Read-only spectating (pull only, no push)') + '</label>'
     + '<input type="checkbox" id="syncRO" ' + (s.readOnly ? 'checked' : '') + '></div>'
     + '<div class="modalBtns">'
-    + '<button class="btn primary" id="syncSaveBtn">加入 / 保存</button>'
-    + (on ? '<button class="btn" id="syncNowBtn">立即同步</button>'
-        + '<button class="btn danger" id="syncStopBtn">退出房间</button>' : '')
+    + '<button class="btn primary" id="syncSaveBtn">' + T('加入 / 保存', 'Join / Save') + '</button>'
+    + (on ? '<button class="btn" id="syncNowBtn">' + T('立即同步', 'Sync now') + '</button>'
+        + '<button class="btn danger" id="syncStopBtn">' + T('退出房间', 'Leave room') + '</button>' : '')
     + '</div>'
     + '<div class="muted" id="syncStatusInfo"></div>'
-    + (on && !lockedToMyTeam() ? '<div class="muted">⚠️ 尚未设置身份：登记前请到设置页「我的身份」填写名字并选择队伍。</div>' : '')
-    + '<div class="muted">GitHub：gh://token@gistId（token 只勾 gist 权限，建议小号，赛后删除）。'
-    + 'LeanCloud：lc://AppID@AppKey@域名。自建 REST：直接填网址。'
-    + '多设备共用同一房间名，观战端勾「只读」。</div>';
+    + (on && !lockedToMyTeam() ? '<div class="muted">' + T('⚠️ 尚未设置身份：登记前请到设置页「我的身份」填写名字并选择队伍。', '⚠️ Identity not set: enter your name and choose a team in Settings under “My identity” before recording.') + '</div>' : '')
+    + '<div class="muted">' + T('GitHub：gh://token@gistId（token 只勾 gist 权限，建议小号，赛后删除）。LeanCloud：lc://AppID@AppKey@域名。自建 REST：直接填网址。多设备共用同一房间名，观战端勾「只读」。', 'GitHub: gh://token@gistId (gist permission only; use a spare account and delete the token after the game). LeanCloud: lc://AppID@AppKey@host. Self-hosted REST: enter the URL. Devices share a room name; tick “Read-only” on spectators.') + '</div>';
 }
 function bindSyncSheet(){
   qs('#sheetClose').onclick = closeSheet;
   qs('#syncSaveBtn').onclick = () => {
     const ep = qs('#syncEndpoint').value.trim(), room = qs('#syncRoom').value.trim();
-    if (!ep || !room){ toast('端点和房间名都要填'); return; }
+    if (!ep || !room){ toast(T('端点和房间名都要填', 'Endpoint and room name are both required')); return; }
     const was = inRoom() ? store.sync.endpoint + '|' + store.sync.room : '';
     const switched = was && was !== ep + '|' + room;
     if (switched && store.events.length
-        && !confirm('切换到别的房间？将清空本机战报并恢复默认配置（云端数据不受影响）')) return;
+        && !confirm(T('切换到别的房间？将清空本机战报并恢复默认配置（云端数据不受影响）', 'Switch to a different room? Local records will be cleared and settings reset (cloud data is unaffected)'))) return;
     store.sync.endpoint = ep;
     store.sync.room = room;
     if (switched) resetLocalGame();
     save(); renderSyncStatus(); renderSyncSheet();
-    toast('已加入房间，正在同步…');
+    toast(T('已加入房间，正在同步…', 'Joined the room — syncing…'));
     syncNow(true);
   };
   qs('#syncRO').onchange = e => {
@@ -3517,47 +3531,47 @@ function updateSheetLive(){
   let html;
   if (c.owner == null){
     html = (st.voidLock && st.voidLock[cellId] > now)
-      ? '争议作废 · 封锁至 ' + fmtTime(st.voidLock[cellId]) + '（还剩 ' + fmtDur(st.voidLock[cellId] - now) + '），期内不能占领'
-      : '当前无主';
+      ? T('争议作废 · 封锁至 {0}（还剩 {1}），期内不能占领', 'Voided after a dispute · locked until {0} ({1} left) — can\'t be captured meanwhile', fmtTime(st.voidLock[cellId]), fmtDur(st.voidLock[cellId] - now))
+      : T('当前无主', 'Unowned');
   } else {
     const t = teamOf(c.owner);
-    html = '归属：<b style="color:' + t.color + '">' + esc(t.name) + '</b> · 占领于 ' + fmtTime(c.since);
+    html = T('归属：', 'Owner: ') + '<b style="color:' + t.color + '">' + esc(t.name) + '</b>' + T(' · 占领于 ', ' · captured at ') + fmtTime(c.since);
     if (c.permanent){
-      html += ' · 🔒 已永久';
+      html += T(' · 🔒 已永久', ' · 🔒 permanent');
     } else {
       const until = c.since + cfg.protectMin * 60000;
       html += now < until
-        ? ' · 保护期至 ' + fmtTime(until) + '（还剩 ' + fmtDur(until - now) + '）'
-        : ' · 保护期已过，可被抢占';
+        ? T(' · 保护期至 {0}（还剩 {1}）', ' · protected until {0} ({1} left)', fmtTime(until), fmtDur(until - now))
+        : T(' · 保护期已过，可被抢占', ' · protection over, can be taken');
     }
   }
   qs('#sheetStatus').innerHTML = html;
 
   const wrap = qs('#lockBtns');
   if (c.owner == null){
-    wrap.innerHTML = '<span class="muted">该站尚未被占领，先占领才能锁定。</span>';
+    wrap.innerHTML = '<span class="muted">' + T('该站尚未被占领，先占领才能锁定。', 'Not captured yet — capture it before locking.') + '</span>';
   } else {
     const t = teamOf(c.owner);
     const cd = st.teamCd[t.id];
     const g = opGuard(t.id);   // 入房后非本队的站不能锁定
-    const sub = c.permanent ? '已是永久站'
-      : (g ? g : (cd && now < cd ? 'CD剩 ' + fmtDur(cd - now) : (cd ? 'CD已过，可用' : '可用')));
+    const sub = c.permanent ? T('已是永久站', 'Already permanent')
+      : (g ? g : (cd && now < cd ? T('CD剩 ', 'CD: ') + fmtDur(cd - now) : (cd ? T('CD已过，可用', 'Cooldown over — ready') : T('可用', 'Ready'))));
     wrap.innerHTML = '<button class="lockBtn" id="lockBtn" '
       + (c.permanent || g ? 'disabled ' : '')
       + 'style="color:' + t.color + ';border-color:' + t.color + '">'
-      + esc(t.name) + ' 锁定为永久<span class="lockSub">' + sub + '</span></button>';
+      + esc(t.name) + T(' 锁定为永久', ' — lock permanently') + '<span class="lockSub">' + sub + '</span></button>';
     const lb = qs('#lockBtn');
     if (lb && !c.permanent && !g){
       lb.onclick = () => {
         const at = parseOpTime();
-        if (at == null){ toast('时间格式不正确'); return; }
+        if (at == null){ toast(T('时间格式不正确', 'Invalid time format')); return; }
         const g2 = opGuard(t.id);
         if (g2){ toast(g2, true); return; }
         const r2 = validateLock(cellId, t.id, at);
         if (!r2.ok){ toast(r2.msg); return; }
         const player = store.me.name;
         addEvent({ type:'lock', cell: cellId, team: t.id, at, player });
-        toast('已锁定：' + store.config.stations[cellId] + ' → ' + t.name + (player ? ' ' + player : '') + '永久站');
+        toast(T('已锁定：{0} → {1}{2}永久站', 'Locked: {0} → {1}{2} (permanent station)', store.config.stations[cellId], t.name, player ? ' ' + player : ''));
       };
     }
   }
@@ -3572,13 +3586,33 @@ function renderTab(){
   else renderSettingsTab();
 }
 
+/* ---------- 界面语言切换 ---------- */
+/* 设置页「语言」下拉调用：静态文案（[data-en]，原文记在 data-zh）+ 页面标题 + 地图头，然后全部重绘。
+   只换界面文案，不动任何数据（站名/队名/玩家名原样）；语言只存本机，不进云同步 */
+function applyLang(){
+  document.documentElement.lang = isEn() ? 'en' : 'zh-CN';
+  document.title = T('北京地铁 Bingo 战况终端', 'Beijing Metro Bingo — Live Scoreboard');
+  document.querySelectorAll('[data-en]').forEach(el => {
+    if (!el.dataset.zh) el.dataset.zh = el.textContent;   // 首次运行时记下中文原文
+    el.textContent = isEn() ? el.dataset.en : el.dataset.zh;
+  });
+  buildMetroMap();      // 地图标题/按钮提示/说明是构建时写死的文案；缩放状态由 bindMapZoom 末尾的 mapZoomApply 恢复
+  renderPerspSel(); updateViewBar(); refresh(); renderTab();
+  if (runtime.syncSheetOpen){
+    renderSyncSheet();
+  } else if (runtime.sheetCell != null){
+    const v = qs('#opTime') ? qs('#opTime').value : '';   // 重开弹层，保留已填的操作时间
+    openSheet(runtime.sheetCell);
+    if (v) qs('#opTime').value = v;
+  }
+}
+
 /* ================= 初始化 ================= */
 function init(){
   renderPerspSel();
   updateViewBar();
   buildMetroMap();   // metro-map.js：静态线路只画一次
-  refresh();
-  renderTab();
+  applyLang();      // 首次应用界面语言（静态文案 + 标题）并完成首屏刷新
 
   qs('#board').addEventListener('click', e => {
     const cell = e.target.closest('.cell');
