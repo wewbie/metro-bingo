@@ -12,3 +12,5 @@ A metro transit game based on bingo, that you can play with your friends!
 2026.12.29 - v1.3.1 - Yeah, that was too confusing. Now you just set your own name and team, then play the game.
 
 2026.12.29 - v1.3.2 - Major bug fixes. There was only one room (in total!) previously.
+
+2026.12.31 - v1.4 - Language settings: Simplified Chinese / English
